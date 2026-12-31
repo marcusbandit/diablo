@@ -274,6 +274,8 @@ object S {
         const val all = "All"
         fun model(standard: String?) = if (standard == null) "Target pitch" else "$standard pitch"
         fun playOne(what: String) = "Play $what"
+        fun playSlower(what: String) = "Play $what slowly"
+        const val newWord = "New"
         val off = mapOf("no fall" to "Voice stayed up", "fall" to "Fell by mistake", "early" to "Fell too soon", "late" to "Fell too late", "short" to "Held too short", "long" to "Held too long", "stress" to "Beat pushed too hard")
         val better = mapOf("better" to "All right now", "right" to "All right now", "closer" to "Closer than before")
         fun question(n: Int, of: Int?) = if (of == null) "Question $n" else "Question $n of $of"

@@ -19,12 +19,31 @@ enum class Shade { GREEN, YELLOW, RED, NEW;
 }
 
 data class Ruby(val text: String, val reading: String)
+data class Mark(val at: Int, val end: Int, val shade: Shade)
+data class Over(val at: Int, val end: Int, val reading: String, val shade: Shade?)
+data class Paint(val ruby: List<Ruby>, val marks: List<Mark>) {
+    fun shade(from: Int, until: Int): Shade? = marks.firstOrNull { it.at < until && from < it.end }?.shade
+
+    fun over(text: String): List<Over> {
+        var at = 0
+        return spelled(text, ruby).mapNotNull { (piece, reading) ->
+            val from = at
+            at += piece.length
+            if (reading.isNullOrEmpty()) null else Over(from, at, reading, shade(from, at))
+        }
+    }
+
+    fun then(next: Paint, at: Int) = Paint(ruby + next.ruby, marks + next.marks.map { it.copy(at = it.at + at, end = it.end + at) })
+}
+data class Example(val sentence: String, val meaning: String, val paint: Paint?, val audio: String, val slow: String)
+data class Examples(val all: List<Example>, val audio: String, val slow: String)
+data class Taught(val word: String, val reading: String, val meaning: String, val shade: Shade?, val fresh: Boolean, val pitch: List<Phrase>?, val paint: Paint?, val tip: String, val tipPaint: Paint?, val examples: Examples)
 data class Mora(val kana: String, val high: Boolean)
 data class Phrase(val moras: List<Mora>, val drop: Boolean, val his: List<List<Pair<Float, Float>>> = emptyList(), val off: Set<Int> = emptySet())
 data class Tone(val line: String, val meaning: String, val shade: Shade?, val kind: String, val result: String, val model: String, val take: String, val phrases: List<Phrase>)
-data class Open(val id: String, val ask: String, val big: String, val small: String, val question: String, val reading: String, val hear: String, val shade: Shade?, val word: String, val pitch: List<Phrase>?)
-data class Was(val line: String, val meaning: String, val right: Boolean, val before: Shade?, val shade: Shade?)
-data class Spoken(val mine: Boolean, val text: String, val verdict: String, val clientId: String?, val persona: String?)
+data class Open(val id: String, val ask: String, val big: String, val small: String, val question: String, val reading: String, val hear: String, val shade: Shade?, val word: String, val pitch: List<Phrase>?, val paint: Paint? = null)
+data class Was(val line: String, val meaning: String, val right: Boolean, val before: Shade?, val shade: Shade?, val paint: Paint? = null, val card: Taught? = null)
+data class Spoken(val mine: Boolean, val text: String, val verdict: String, val clientId: String?, val persona: String?, val paint: Paint? = null)
 data class Moved(val word: String, val reading: String, val meaning: String, val from: Shade, val to: Shade)
 data class Round(val asking: Boolean, val right: Int, val missed: Int, val size: Int?, val results: List<String>, val open: Open?, val was: Was?, val tone: Tone?, val lines: List<Spoken>, val persona: String?)
 data class Last(val right: Int, val missed: Int, val at: Double, val seconds: Double, val moved: List<Moved>)
@@ -49,10 +68,27 @@ private fun open(o: JsonObject?): Open? {
     val ask = ASKS[o?.text("kind")] ?: return null
     val say = ask == "say"
     val big = o!!.text(if (say) "meaning" else "line").ifEmpty { return null }
-    return Open(o.text("id"), ask, big, if (ask == "repeat") o.text("meaning") else "", o.text("question"), if (say) "" else o.text("reading"), o.text("hear"), Shade.of(o.text("colour")), if (say) "" else o.text("word"), if (say) null else phrases(o["pitch"]))
+    return Open(o.text("id"), ask, big, if (ask == "repeat") o.text("meaning") else "", o.text("question"), if (say) "" else o.text("reading"), o.text("hear"), Shade.of(o.text("colour")), if (say) "" else o.text("word"), if (say) null else phrases(o["pitch"]), if (say) null else paintOf(o["paint"]))
 }
 
 private fun tone(o: JsonObject?): Tone? = phrases(o?.get("phrases"))?.let { Tone(o!!.text("line"), o.text("meaning"), Shade.of(o.text("colour")), o.text("kind"), o.text("result"), o.text("model"), o.text("take"), it) }
+
+fun paintOf(v: JsonElement?): Paint? = v.obj?.let { p ->
+    Paint(rubyOf(p["ruby"]), p["marks"].list.mapNotNull { m ->
+        val at = m.list.getOrNull(0).whole?.toInt() ?: return@mapNotNull null
+        val end = m.list.getOrNull(1).whole?.toInt() ?: return@mapNotNull null
+        Shade.of(m.list.getOrNull(2).text.orEmpty())?.takeIf { at in 0..<end }?.let { Mark(at, end, it) }
+    })
+}
+
+fun readExamples(o: JsonObject?): Examples = Examples(
+    o?.objects("examples").orEmpty().filter { it.text("sentence").isNotEmpty() }.map { Example(it.text("sentence"), it.text("meaning"), paintOf(it["paint"]), it.text("audio"), it.text("slow")) },
+    o?.text("audio").orEmpty(), o?.text("slow").orEmpty(),
+)
+
+private fun taught(o: JsonObject?): Taught? = o?.takeIf { it.text("word").isNotEmpty() }?.let {
+    Taught(it.text("word"), it.text("reading"), it.text("meaning"), Shade.of(it.text("colour")), it.flag("new"), phrases(it["pitch"]), paintOf(it["paint"]), it.text("tip"), paintOf(it["tip_paint"]), readExamples(it))
+}
 
 fun readCoach(o: JsonObject?): Coach? {
     if (o == null || "on" !in o) return null
@@ -64,8 +100,8 @@ fun readCoach(o: JsonObject?): Coach? {
         s?.let {
             Round(
                 it.text("status") == "asking", it.whole("right")?.toInt() ?: 0, it.whole("missed")?.toInt() ?: 0, it.whole("size")?.toInt()?.takeIf { n -> n > 0 }, it.texts("results"), open(it.obj("item")),
-                was?.takeIf { w -> w.text("line").isNotEmpty() }?.let { w -> Was(w.text("line"), w.text("meaning"), w.flag("right"), Shade.of(w.text("before")), Shade.of(w.text("colour"))) }, tone(it.obj("item")?.obj("tone")),
-                it.objects("lines").filter { l -> l.text("text").isNotEmpty() }.map { l -> Spoken(l.text("role") == "user", l.text("text"), l.text("verdict"), l.text("client_id").ifEmpty { null }, l.text("persona").ifEmpty { null }) }, it.text("persona").ifEmpty { null },
+                was?.takeIf { w -> w.text("line").isNotEmpty() }?.let { w -> Was(w.text("line"), w.text("meaning"), w.flag("right"), Shade.of(w.text("before")), Shade.of(w.text("colour")), paintOf(w["paint"]), taught(w.obj("card"))) }, tone(it.obj("item")?.obj("tone")),
+                it.objects("lines").filter { l -> l.text("text").isNotEmpty() }.map { l -> Spoken(l.text("role") == "user", l.text("text"), l.text("verdict"), l.text("client_id").ifEmpty { null }, l.text("persona").ifEmpty { null }, paintOf(l["paint"])) }, it.text("persona").ifEmpty { null },
             )
         },
         last?.let {
@@ -105,15 +141,18 @@ fun verdictOf(verdict: String): Pip? = when (verdict) {
     else -> null
 }
 
-data class Exchange(val key: String, val mine: String, val verdict: Pip?, val his: String, val persona: String?)
+data class Exchange(val key: String, val mine: String, val verdict: Pip?, val his: String, val persona: String?, val minePaint: Paint? = null, val hisPaint: Paint? = null)
 
 fun exchangesOf(lines: List<Spoken>): List<Exchange> {
     val out = ArrayList<Exchange>()
     for ((i, line) in lines.withIndex()) {
         val last = out.lastOrNull()
-        if (line.mine) out += Exchange(line.clientId ?: "$i", line.text, verdictOf(line.verdict), "", null)
-        else if (last != null) out[out.lastIndex] = last.copy(his = "${last.his} ${line.text}".trim(), persona = line.persona ?: last.persona)
-        else out += Exchange("$i", "", null, line.text, line.persona)
+        if (line.mine) out += Exchange(line.clientId ?: "$i", line.text, verdictOf(line.verdict), "", null, minePaint = line.paint)
+        else if (last != null) {
+            val before = if (last.his.isEmpty()) "" else "${last.his} "
+            val paint = line.paint?.let { (last.hisPaint ?: Paint(emptyList(), emptyList())).then(it, before.length) } ?: last.hisPaint
+            out[out.lastIndex] = last.copy(his = (before + line.text).trimEnd(), persona = line.persona ?: last.persona, hisPaint = paint)
+        } else out += Exchange("$i", "", null, line.text, line.persona, hisPaint = line.paint)
     }
     return out.asReversed()
 }

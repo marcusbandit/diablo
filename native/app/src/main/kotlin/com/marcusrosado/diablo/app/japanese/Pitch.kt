@@ -54,7 +54,7 @@ fun runsOf(his: List<List<Pair<Float, Float>>>): List<List<Pair<Float, Float>>> 
 }
 
 @Composable
-fun Pitch(phrases: List<Phrase>, ink: Color, modifier: Modifier = Modifier, widest: Dp = 62.dp, rise: Dp = 40.dp, playing: Int? = null, onMora: ((Int) -> Unit)? = null) {
+fun Pitch(phrases: List<Phrase>, ink: Color, modifier: Modifier = Modifier, widest: Dp = 62.dp, rise: Dp = 40.dp, playing: Int? = null, kana: (Int) -> Color? = { null }, onMora: ((Int) -> Unit)? = null) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val gap = 18.dp
         val total = phrases.sumOf { it.span.toDouble() }.toFloat()
@@ -105,7 +105,7 @@ fun Pitch(phrases: List<Phrase>, ink: Color, modifier: Modifier = Modifier, wide
                                 contentAlignment = Alignment.Center,
                             ) {
                                 val size = (each.value / m.kana.length * 0.62f).coerceIn(12f, 26f)
-                                Say(m.kana, Type.title.copy(fontSize = size.sp, lineHeight = (size * 1.25f).sp, textAlign = TextAlign.Center, color = if (on) Tint.bg else if (i in phrase.off) Tint.trouble else Tint.text), lines = 1)
+                                Say(m.kana, Type.title.copy(fontSize = size.sp, lineHeight = (size * 1.25f).sp, textAlign = TextAlign.Center, color = if (on) Tint.bg else if (i in phrase.off) Tint.trouble else kana(first + i) ?: Tint.text), lines = 1)
                             }
                         }
                     }

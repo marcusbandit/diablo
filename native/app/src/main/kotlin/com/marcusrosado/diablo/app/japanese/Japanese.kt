@@ -29,6 +29,8 @@ import com.marcusrosado.diablo.app.pick
 import com.marcusrosado.diablo.app.room
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.core.chat.Doing
+import com.marcusrosado.diablo.core.engine.Link
+import com.marcusrosado.diablo.core.engine.Said as Answered
 import com.marcusrosado.diablo.core.room.*
 import java.time.Instant
 import java.time.LocalDate
@@ -88,8 +90,11 @@ fun Japanese(onBack: () -> Unit) {
             if (coach == null) Waits() else if (round != null) {
                 Pips(round)
                 if (open != null) Question(open, round, coach)
-                round.tone?.takeIf { it.result.isNotEmpty() || open == null }?.let { Told(it, coach.standard) }
-                round.was?.let { Before(it) }
+                round.tone?.takeIf { it.result.isNotEmpty() || open == null }?.let { Told(it, coach.standard, open?.paint?.takeIf { _ -> open.big == it.line }) }
+                round.was?.let { was ->
+                    val card = was.card
+                    if (card != null && card.fresh) Teach(was, card) else Before(was)
+                }
             } else {
                 coach.last?.let { Recap(it) }
                 if (coach.last == null && words?.words.isNullOrEmpty()) Column(Modifier.fillMaxWidth().padding(vertical = 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(36.dp)) {
@@ -173,18 +178,21 @@ private fun Question(open: Asked, round: Round, coach: Coach) {
         val pitch = open.pitch
         val spelt = pitch != null && pitch.joinToString("") { p -> p.moras.joinToString("") { it.kana } } == open.big
         if (tone != null || !spelt) Column {
-            if (open.reading.isNotEmpty() && open.reading != open.big && pitch == null && tone == null) Say(open.reading, Type.row.quiet)
-            Fit(open.big, Type.number(if (open.big.length > 14) 30 else if (open.big.length > 7) 40 else 54), Modifier.fillMaxWidth(), least = 20)
+            if (open.reading.isNotEmpty() && open.reading != open.big && pitch == null && tone == null && open.paint?.ruby.isNullOrEmpty()) Say(open.reading, Type.row.quiet)
+            PaintedFit(open.big, open.paint, Type.number(if (open.big.length > 14) 30 else if (open.big.length > 7) 40 else 54), Modifier.fillMaxWidth(), least = 20)
         }
         if (open.small.isNotEmpty()) Say(open.small, Type.row.quiet)
-        if (tone != null) ToneView(tone, coach.standard) else if (pitch != null) Pitch(pitch, ink)
+        if (tone != null) ToneView(tone, coach.standard) else if (pitch != null) {
+            val starts = remember(pitch) { pitch.flatMap { it.moras }.runningFold(0) { at, mora -> at + mora.kana.length } }
+            Pitch(pitch, ink, kana = { if (spelt) open.paint?.shade(starts[it], starts[it + 1])?.ink else null })
+        }
     }
 }
 
 @Composable
-private fun Told(tone: Tone, standard: String?) {
+private fun Told(tone: Tone, standard: String?, paint: Paint?) {
     Card(Modifier.fillMaxWidth()) {
-        Say(listOf(tone.line, tone.meaning).filter { it.isNotEmpty() }.joinToString("  "), Type.row.quiet)
+        Painted(listOf(tone.line, tone.meaning).filter { it.isNotEmpty() }.joinToString("  "), paint, Type.row.quiet)
         ToneView(tone, standard)
     }
 }
@@ -207,15 +215,53 @@ private fun Before(was: Was) {
     val ink = if (was.right) Tint.green else Tint.red
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(Shape.card).background(ink.copy(alpha = 0.13f)), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(ink))
-        Column(Modifier.weight(1f).padding(16.dp)) {
-            Say(was.line, Type.title)
-            if (was.meaning.isNotEmpty()) Say(was.meaning, Type.sub.quiet)
+        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Answer(was, Modifier.weight(1f))
+                Verdict(was)
+            }
+            was.card?.let { ExampleList(it.examples.all, 1) }
         }
-        val to = was.shade
-        val from = was.before
-        Box(Modifier.padding(end = 16.dp)) {
-            if (from != null && to != null && from != to) Change(from, to) else Icon(if (was.right) Glyph.CHECK else Glyph.CLOSE, tint = ink)
+    }
+}
+
+@Composable
+private fun Answer(was: Was, modifier: Modifier = Modifier) = Column(modifier) {
+    Painted(was.line, was.paint, Type.title)
+    if (was.meaning.isNotEmpty()) Say(was.meaning, Type.sub.quiet)
+}
+
+@Composable
+private fun Verdict(was: Was) {
+    val to = was.shade
+    val from = was.before
+    if (from != null && to != null && from != to) Change(from, to) else Icon(if (was.right) Glyph.CHECK else Glyph.CLOSE, tint = if (was.right) Tint.green else Tint.red)
+}
+
+@Composable
+private fun Teach(was: Was, card: Taught) {
+    val ink = card.shade?.ink ?: Tint.sub
+    Column(
+        Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).background(Brush.verticalGradient(listOf(ink.copy(alpha = 0.16f), Color.Transparent))).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Say(S.Learn.newWord, Type.row.strong, Modifier.weight(1f))
+            Verdict(was)
         }
+        if (was.line != card.word) Answer(was)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                if (card.reading.isNotEmpty() && card.reading != card.word && card.pitch == null && card.paint?.ruby.isNullOrEmpty()) Say(card.reading, Type.row.quiet)
+                PaintedFit(card.word, card.paint, Type.number(54), least = 20)
+                if (card.meaning.isNotEmpty()) Say(card.meaning, Type.title)
+            }
+            Clip(card.examples.audio, Glyph.SPEAKER, S.Learn.playOne(card.word))
+            Clip(card.examples.slow, Glyph.SLOW, S.Learn.playSlower(card.word))
+        }
+        card.pitch?.let { Pitch(it, ink) }
+        if (card.tip.isNotEmpty()) Painted(card.tip, card.tipPaint, Type.body)
+        ExampleList(card.examples.all, 2)
     }
 }
 
@@ -226,8 +272,8 @@ private fun Said(said: List<Exchange>) {
         for (x in said) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.width(4.dp).fillMaxHeight().background(x.verdict?.ink ?: Tint.hisLine, CircleShape))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (x.mine.isNotEmpty()) Say(x.mine, Type.body.strong.quiet)
-                if (x.his.isNotEmpty()) Say(x.his, Type.chat)
+                if (x.mine.isNotEmpty()) Painted(x.mine, x.minePaint, Type.body.strong.quiet)
+                if (x.his.isNotEmpty()) Painted(x.his, x.hisPaint, Type.chat)
             }
             if (x.his.isNotEmpty()) IconButton(if (voice.playing == "x:${x.key}") Glyph.STOP else Glyph.PLAY, S.Learn.play, tint = Tint.sub) { voice.toggle("x:${x.key}", x.his, x.persona) }
         }
@@ -335,22 +381,38 @@ fun WordTile(w: Word, need: Int, onClick: () -> Unit) {
 }
 
 @Composable
+private fun rememberExamples(word: String): Examples? {
+    val engine = LocalDiablo.current.engine
+    val tick = pick { it.practice }
+    val online = pick { it.link == Link.ONLINE }
+    return key(word) {
+        produceState<Examples?>(null, tick, online) {
+            val said = if (online) engine.tell { it.get("/v1/coach/examples?word=${inPath(word)}", 15_000) } else null
+            if (said is Answered.Ok) value = readExamples(said.value)
+        }.value
+    }
+}
+
+@Composable
 private fun ColumnScope.WordSheet(w: Word, words: WordList) {
     val voice = LocalDiablo.current.lesson.voice
     val key = "w:${w.word}"
+    val examples = rememberExamples(w.word)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (w.reading != w.word) Say(w.reading, Type.row.quiet)
-            Fit(w.word, Type.number(46).ink(w.shade.ink))
+            if (w.reading != w.word && w.ruby.isEmpty()) Say(w.reading, Type.row.quiet)
+            PaintedFit(w.word, Paint(w.ruby, listOf(Mark(0, w.word.length, w.shade))), Type.number(46))
             Say(w.meaning, Type.title)
         }
-        IconButton(if (voice.playing == key) Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(w.word), tint = Tint.text, fill = Tint.press) { voice.toggle(key, w.word, null) }
+        IconButton(if (voice.playing == key) Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(w.word), tint = Tint.text, fill = Tint.press) { voice.toggle(key, w.word, null, examples?.audio?.ifEmpty { null }) }
+        examples?.let { Clip(it.slow, Glyph.SLOW, S.Learn.playSlower(w.word)) }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         repeat(words.need) { Box(Modifier.weight(1f).height(12.dp).background(if (it < w.days) w.shade.ink else Tint.press, CircleShape)) }
         Say(S.Learn.days(minOf(w.days, words.need), words.need), Type.sub.quiet, Modifier.padding(start = 8.dp))
     }
     words.off[w.word]?.let { kind -> S.Learn.off[kind]?.let { Say(it, Type.row.strong.ink(Tint.trouble)) } }
+    examples?.let { ExampleList(it.all) }
 }
 
 @Composable

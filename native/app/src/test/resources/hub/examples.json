@@ -1,0 +1,137 @@
+{
+ "word": "お茶",
+ "examples": [
+  {
+   "sentence": "お茶を飲みます",
+   "reading": "おちゃをのみます",
+   "meaning": "I drink tea",
+   "paint": {
+    "ruby": [
+     [
+      "茶",
+      "ちゃ"
+     ],
+     [
+      "飲",
+      "の"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      2,
+      "new"
+     ],
+     [
+      3,
+      7,
+      "new"
+     ]
+    ]
+   },
+   "audio": "/v1/coach/say?text=%E3%81%8A%E8%8C%B6%E3%82%92%E9%A3%B2%E3%81%BF%E3%81%BE%E3%81%99",
+   "slow": "/v1/coach/say?text=%E3%81%8A%E8%8C%B6%E3%82%92%E9%A3%B2%E3%81%BF%E3%81%BE%E3%81%99&slow=1"
+  },
+  {
+   "sentence": "お茶はいかがですか",
+   "reading": "おちゃはいかがですか",
+   "meaning": "would you like some tea",
+   "paint": {
+    "ruby": [
+     [
+      "茶",
+      "ちゃ"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      2,
+      "new"
+     ],
+     [
+      3,
+      8,
+      "new"
+     ]
+    ]
+   },
+   "audio": "/v1/coach/say?text=%E3%81%8A%E8%8C%B6%E3%81%AF%E3%81%84%E3%81%8B%E3%81%8C%E3%81%A7%E3%81%99%E3%81%8B",
+   "slow": "/v1/coach/say?text=%E3%81%8A%E8%8C%B6%E3%81%AF%E3%81%84%E3%81%8B%E3%81%8C%E3%81%A7%E3%81%99%E3%81%8B&slow=1"
+  },
+  {
+   "sentence": "お茶はもうありません",
+   "reading": "おちゃはもうありません",
+   "meaning": "there is no more tea",
+   "paint": {
+    "ruby": [
+     [
+      "茶",
+      "ちゃ"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      2,
+      "new"
+     ],
+     [
+      3,
+      5,
+      "new"
+     ],
+     [
+      5,
+      10,
+      "new"
+     ]
+    ]
+   },
+   "audio": "/v1/coach/say?text=%E3%81%8A%E8%8C%B6%E3%81%AF%E3%82%82%E3%81%86%E3%81%82%E3%82%8A%E3%81%BE%E3%81%9B%E3%82%93",
+   "slow": "/v1/coach/say?text=%E3%81%8A%E8%8C%B6%E3%81%AF%E3%82%82%E3%81%86%E3%81%82%E3%82%8A%E3%81%BE%E3%81%9B%E3%82%93&slow=1"
+  },
+  {
+   "sentence": "友達とお茶を飲みました",
+   "reading": "ともだちとおちゃをのみました",
+   "meaning": "I had tea with a friend",
+   "paint": {
+    "ruby": [
+     [
+      "友達",
+      "ともだち"
+     ],
+     [
+      "茶",
+      "ちゃ"
+     ],
+     [
+      "飲",
+      "の"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      2,
+      "new"
+     ],
+     [
+      3,
+      5,
+      "new"
+     ],
+     [
+      6,
+      11,
+      "new"
+     ]
+    ]
+   },
+   "audio": "/v1/coach/say?text=%E5%8F%8B%E9%81%94%E3%81%A8%E3%81%8A%E8%8C%B6%E3%82%92%E9%A3%B2%E3%81%BF%E3%81%BE%E3%81%97%E3%81%9F",
+   "slow": "/v1/coach/say?text=%E5%8F%8B%E9%81%94%E3%81%A8%E3%81%8A%E8%8C%B6%E3%82%92%E9%A3%B2%E3%81%BF%E3%81%BE%E3%81%97%E3%81%9F&slow=1"
+  }
+ ],
+ "audio": "/v1/coach/say?text=%E3%81%8A%E8%8C%B6",
+ "slow": "/v1/coach/say?text=%E3%81%8A%E8%8C%B6&slow=1"
+}

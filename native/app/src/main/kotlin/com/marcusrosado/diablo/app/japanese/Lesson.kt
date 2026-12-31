@@ -35,6 +35,8 @@ private const val AUTO_WAIT_MS = 45_000
 private const val DUE_MS = 2_000L
 const val SETTLE_MS = 300L
 
+fun inPath(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+
 class Voice(private val context: Context) {
     var saying by mutableStateOf(false)
         private set
@@ -58,7 +60,9 @@ class Voice(private val context: Context) {
         Aloud.replay(context, Aloud.Reply(0, text, persona, System.currentTimeMillis(), { if (playing == key) playing = null }, clip))
     }
 
-    fun recording(which: String, key: String, mora: Int? = null) = toggle("$which:$key:${mora ?: ""}", "", null, "/v1/coach/$which/${URLEncoder.encode(key, "UTF-8").replace("+", "%20")}${mora?.let { "?mora=$it" }.orEmpty()}")
+    fun clip(path: String) = toggle(path, "", null, path)
+
+    fun recording(which: String, key: String, mora: Int? = null) = toggle("$which:$key:${mora ?: ""}", "", null, "/v1/coach/$which/${inPath(key)}${mora?.let { "?mora=$it" }.orEmpty()}")
 }
 
 class Lesson(private val engine: Engine, private val rooms: Rooms, private val choices: Choices, private val ear: Ear, val voice: Voice, private val scope: CoroutineScope) {
