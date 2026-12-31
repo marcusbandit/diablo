@@ -200,7 +200,7 @@ class TestDevices(PairCase):
         token = self.pair(self.mint()["code"]).json()["token"]
 
         async def run():
-            response = await server.event_stream(token=token, x_diablo_token=None)
+            response = await server.event_stream(ping=None, x_diablo_token=token)
             stream = response.body_iterator
             first = await stream.__anext__()
             devices.revoke(1)
