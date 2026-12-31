@@ -120,6 +120,11 @@ fun Clip(path: String, glyph: Glyph, label: String) {
 }
 
 @Composable
+fun CouldNot(vararg keys: String) {
+    if (LocalDiablo.current.lesson.voice.failed?.let { it in keys } == true) Say(S.Learn.playFailed, Type.sub.ink(Tint.trouble))
+}
+
+@Composable
 fun ExampleList(all: List<Example>, shown: Int = all.size) {
     if (all.isEmpty()) return
     var whole by rememberSaveable(all.first().sentence) { mutableStateOf(false) }
@@ -128,6 +133,7 @@ fun ExampleList(all: List<Example>, shown: Int = all.size) {
             Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Painted(one.sentence, one.paint, Type.title)
                 if (one.meaning.isNotEmpty()) Say(one.meaning, Type.sub.quiet)
+                CouldNot(one.audio, one.slow)
             }
             Clip(one.audio, Glyph.PLAY, S.Learn.playOne(one.sentence))
             Clip(one.slow, Glyph.SLOW, S.Learn.playSlower(one.sentence))

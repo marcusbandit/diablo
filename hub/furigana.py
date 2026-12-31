@@ -285,13 +285,13 @@ def _is_thing(surface):
 
 
 def _needed(found):
-    """The words of _cut() with はいりません after a noun as は and いりません: it is what he does not need, and only a bath
-    is entered with no particle."""
+    """The words of _cut() with はいりません or はいりますか after a noun as は and いりません or いりますか: it is what he does not
+    need or is asked about, and only a bath is entered with no particle."""
     out = []
-    for entry in found:
+    for place, entry in enumerate(found):
         at, end, surface, lemma, _, kind = entry
         before = out[-1] if out else None
-        if (kind == "word" and lemma == "はいる" and surface.startswith("はいりません") and before and before[5] == "word" and before[1] == at
+        if (kind == "word" and lemma == "はいる" and (surface.startswith("はいりません") or surface == "はいります" and [one[2] for one in found[place + 1:place + 2]] == ["か"]) and before and before[5] == "word" and before[1] == at
                 and not before[2].endswith("風呂") and _is_thing(before[2])):
             out.append((at, at + 1, "は", "は", "は", "particle"))
             out.extend((at + 1 + start, at + 1 + stop, *rest) for start, stop, *rest in _cut(surface[1:]))

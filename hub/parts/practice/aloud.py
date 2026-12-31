@@ -79,7 +79,13 @@ def _recorded(text, reading):
     unchecked = path.with_stem(f"{path.stem}-unchecked")
     if path.exists() or unchecked.exists() and time.time() - unchecked.stat().st_mtime < UNCHECKED_S:
         return path if path.exists() else unchecked
-    sound, checked = _spoken(text, reading)
+    try:
+        sound, checked = _spoken(text, reading)
+    except Exception:
+        if not unchecked.exists():
+            raise
+        logger.exception("practice could not say a line anew, so its last recording stands")
+        return unchecked
     made = path if checked else unchecked
     _slow(made).unlink(missing_ok=True)
     _keep(made, sound)

@@ -255,6 +255,7 @@ private fun Teach(was: Was, card: Taught) {
                 if (card.reading.isNotEmpty() && card.reading != card.word && card.pitch == null && card.paint?.ruby.isNullOrEmpty()) Say(card.reading, Type.row.quiet)
                 PaintedFit(card.word, card.paint, Type.number(54), least = 20)
                 if (card.meaning.isNotEmpty()) Say(card.meaning, Type.title)
+                CouldNot(card.examples.audio, card.examples.slow)
             }
             Clip(card.examples.audio, Glyph.SPEAKER, S.Learn.playOne(card.word))
             Clip(card.examples.slow, Glyph.SLOW, S.Learn.playSlower(card.word))
@@ -403,6 +404,7 @@ private fun ColumnScope.WordSheet(w: Word, words: WordList) {
             if (w.reading != w.word && w.ruby.isEmpty()) Say(w.reading, Type.row.quiet)
             PaintedFit(w.word, Paint(w.ruby, listOf(Mark(0, w.word.length, w.shade))), Type.number(46))
             Say(w.meaning, Type.title)
+            CouldNot(key, examples?.slow ?: key)
         }
         IconButton(if (voice.playing == key) Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(w.word), tint = Tint.text, fill = Tint.press) { voice.toggle(key, w.word, null, examples?.audio?.ifEmpty { null }) }
         examples?.let { Clip(it.slow, Glyph.SLOW, S.Learn.playSlower(w.word)) }

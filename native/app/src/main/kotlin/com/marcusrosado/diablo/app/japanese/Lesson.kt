@@ -42,6 +42,8 @@ class Voice(private val context: Context) {
         private set
     var playing by mutableStateOf<String?>(null)
         private set
+    var failed by mutableStateOf<String?>(null)
+        private set
 
     init {
         Aloud.listen { saying = it != Aloud.Phase.IDLE }
@@ -57,7 +59,11 @@ class Voice(private val context: Context) {
     fun toggle(key: String, text: String, persona: String?, clip: String? = null) {
         if (playing == key) return hush()
         playing = key
-        Aloud.replay(context, Aloud.Reply(0, text, persona, System.currentTimeMillis(), { if (playing == key) playing = null }, clip))
+        failed = null
+        Aloud.replay(context, Aloud.Reply(0, text, persona, System.currentTimeMillis(), {
+            if (playing == key) playing = null
+            if (it == Aloud.Heard.FAILED) failed = key
+        }, clip))
     }
 
     fun clip(path: String) = toggle(path, "", null, path)

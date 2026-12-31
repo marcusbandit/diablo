@@ -35,9 +35,10 @@ PRACTISED = re.compile(
     rf"^\s*{_FILLER}{_ME}(?:(?:been\s+)?(?:practi[cs]ing|studying)|practi[cs]ed|studied|reviewed|drilled|øvet|øvede)\s+{_MINE}{_LANGUAGE}\b"
     rf"|^\s*{_FILLER}{_ME}(?:did|done|finished|completed|lavet|lavede)\s+(?:doing\s+|practi[cs]ing\s+)?{_MINE}{_LANGUAGE}(?:\s+{_WORK})?{_END}"
     rf"|^\s*{_FILLER}{_MINE}{_LANGUAGE}(?:\s+{_WORK})?\s+(?:(?:is|has|been|er|already|all|now)\s+)*(?:done|finished|færdig)\b", re.I)
-OTHER_DAY = re.compile(r"\b(?:yesterday|tomorrow|last|ago|every|always|often|usually|never|used to|once|years?|months?|weeks?|igår|i går|imorgen|i morgen|"
-                       r"since|back in|back when|growing up|as a (?:kid|child|teenager|student)|the other day|(?:19|20)\d\d|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|"
-                       r"(?:in|at|during) (?:(?:high|middle|primary|elementary|secondary) school|school|college|university|uni))\b|\bbefore\s*(?:$|[.,;!])", re.I)
+OTHER_DAY = re.compile(r"\b(?:yesterday|tomorrow|last|ago|every|always|often|usually|never|used to|once|years?|months?|weeks?|igår|i går|imorgen|i morgen)\b", re.I)
+SOME_DAY = re.compile(r"\b(?:since|back in|back when|growing up|as a (?:kid|child|teenager|student)|the other day|(?:19|20)\d\d|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|"
+                      r"(?:in|at|during) (?:(?:high|middle|primary|elementary|secondary) school|school|college|university|uni))\b|\bbefore\s*(?:$|[.,;!])", re.I)
+TODAY = re.compile(r"\b(?:today|this (?:morning|afternoon|evening)|just now|i dag)\b", re.I)
 NOT_SO = re.compile(r"\b(?:no|not|nope|nah|never|need|needs|should|could|would|will|gonna|want|wanna|if|when|until|unless|almost|nearly|half|later|forgot|ikke|nej|skal|vil)\b"
                     r"|n't\b|'ll\b|\bgoing\s+to\b", re.I)
 _YOUR = r"(?:(?:your|any|some|the|a|an|today's|all|of|bit|little|round|daily|quick|short)\s+)*"
@@ -46,13 +47,19 @@ ASKED = re.compile(
     rf"\b(?:did|have) you\s+(?:(?:already|just|manage to|get to|remember to|find time to|even|actually)\s+)*"
     rf"(?:(?:practi[cs]ed?|study|studied|review|reviewed|drill|drilled)(?:\s+{_YOUR}{_LANGUAGE}(?:\s+{_WORK})?)?{_ASKED_END}"
     rf"|(?:do|done|finish|finished|complete|completed|have|had|get|gotten|got|fit in|squeeze in)\s+{_YOUR}(?:{_LANGUAGE}(?:\s+{_WORK})?|practi[cs]e(?:\s+session)?){_ASKED_END})[^?]*\?", re.I)
-WANTS = re.compile(r"\b(?:remind|start|begin|let|let's|lets|ask|tell|show|open|play|please|soon|tonight|do (?:it|that|one)|(?<!just )now|in (?:an?|\d+|half|\w+) (?:\w+ )?(?:hours?|minutes?|mins?|bit|while|moment|sec|seconds?))\b", re.I)
-YES = frozenset("yes yeah yep yup ja already done absolutely definitely".split())
-I_DID = (("i", "did"), ("i", "have"))
+_YES = r"(?:(?:yes|yeah|yep|yup|ja|absolutely|definitely|of course|oh|well|sir|thanks|thank you)\s+)*"
+_DONE = (r"(?:(?:i|jeg)\s+)?(?:(?:just|already|also|actually|finally)\s+)*(?:did|done|finished|practi[cs]ed|studied|reviewed|already|just now)\b"
+         r"|(?:i've|i have)\s*(?:$|(?:just|already|also|actually|finally|done|finished|practi[cs]ed|studied|been|sir|today|this|earlier)\b)")
+_WHEN = r"(?:today|earlier|this (?:morning|afternoon|evening)|on (?:the|my)|at (?:home|work|school|the)|in (?:bed|the (?:morning|car|bus|train|bath|shower|metro))|twice|a (?:bit|little|short one|quick one)|some)\b"
+AGREES = re.compile(rf"^(?:{_YES}(?:{_DONE})|(?:yes|yeah|yep|yup|ja|absolutely|definitely)\b\s*{_YES}(?:$|{_WHEN}))", re.I)
+WANTS = re.compile(r"\b(?:remind|start|begin|let|let's|lets|ask|tell|show|open|play|please|soon|tonight|give|go|about to|(?<!just )now|"
+                   r"in (?:an?|\d+|half|\w+) (?:\w+ )?(?:hours?|minutes?|mins?|bit|while|moment|sec|seconds?))\b", re.I)
 ABOUT_RE = re.compile(r"\b(?:japanese|coach mode|language practi[cs]e|practi[cs]e (?:your |my |the )?(?:japanese|language|kana|kanji))\b", re.I)
 PRACTISE_RE = re.compile(r"\b(?:practi[cs]e|practi[cs]ing|coach|study|studying|session|learn|øv)\b", re.I)
-ERRAND_RE = re.compile(r"\b(?:buy|order|book|pay|call|write|e-?mail|text|send|reply|answer|renew|cancel|exam|test|class|teacher|tutor|partner|group|club|course|lecture|room|sign up|register|"
-                       r"meet|meeting|pick up|return|hand in)\b|\bwith (?!an?\b|some\b|your\b|the\b)|\bat (?!\d|noon\b|home\b|your\b|least\b)", re.I)
+_OURS = "|".join([*personas.NAMES.values(), "Anki", "WaniKani", "Duolingo", "Genki", "Japanese", "Hiragana", "Katakana", "Kanji", "Kana"])
+ERRAND_RE = re.compile(r"\b(?:buy|order|book|pay|call|write|e-?mail|text|send|reply|answer|renew|cancel|exam|test|class|teacher|tutor|partner|friends?|classmates?|colleagues?|group|club|course|lecture|room|sign up|register|"
+                       r"meet|meeting|pick up|return|hand in)\b|\bat (?:(?:the|an?|your) )?(?:library|school|university|uni|college|caf[eé]|office|cent(?:re|er)|campus|embassy)\b"
+                       rf"|\b(?:with|at) (?!(?:{_OURS}|Noon|Home|Night|Lunch)\b)(?-i:[A-Z])", re.I)
 _CLAUSE = re.compile(r"[^.,;!?]*(?:[.,;!?]+|$)")
 
 
@@ -83,19 +90,21 @@ def says_so(text):
     line = str(text or "").replace("’", "'")
     if OTHER_DAY.search(line):
         return False
-    return any(PRACTISED.search(clause) and "?" not in clause and not NOT_SO.search(clause) for clause in _CLAUSE.findall(line))
+    return any(PRACTISED.search(clause) and "?" not in clause and not NOT_SO.search(clause) and (TODAY.search(clause) or not SOME_DAY.search(line))
+               for clause in _CLAUSE.findall(line))
 
 
 def asked(text):
     """Whether a persona's line asks him if he practised today."""
-    return bool(ASKED.search(str(text or ""))) and not OTHER_DAY.search(str(text or ""))
+    return any(not OTHER_DAY.search(found.group()) and not SOME_DAY.search(found.group()) for found in ASKED.finditer(str(text or "")))
 
 
 def agrees(text):
-    """Whether his reply to that question is a yes, and not one that asks for something or means to do it still."""
+    """Whether his reply to that question is a yes: that alone, or with words about what is done, and nothing he asks for or means to do still."""
     line = str(text or "").replace("’", "'")
-    words = personas.words(line)
-    return bool(words) and "?" not in line and not NOT_SO.search(line) and not OTHER_DAY.search(line) and not WANTS.search(line) and (words[0] in YES or tuple(words[:2]) in I_DID)
+    if "?" in line or any(found.search(line) for found in (NOT_SO, OTHER_DAY, SOME_DAY, WANTS)):
+        return False
+    return bool(AGREES.search(" ".join(personas.words(line)) + " "))
 
 
 def evidence(now, messages=None, since=None):
@@ -141,7 +150,13 @@ def tick(source, now, on=None):
 def needless(text, now, since=None):
     """Why a reminder need not reach him, when it asks for nothing but practice and today has its tick, else "". With since only
     practice after that moment counts: a second round he set for himself outlives the tick of the first."""
-    return WHY if asks_for_it(text) and (done(now) if since is None else evidence(now, since=since)) else ""
+    if not asks_for_it(text):
+        return ""
+    ticked = done(now)
+    if since is not None and ticked:
+        row = store.practice_day(day(now))
+        ticked = evidence(now, since=since) or row and row["source"] not in (SESSION, SAID) and row["at"] >= since
+    return WHY if ticked else ""
 
 
 def reminder_done(text, now, due):

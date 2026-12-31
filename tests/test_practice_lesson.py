@@ -71,6 +71,9 @@ class PaintCase(LessonBase):
         self.assertEqual(set(colours(paint.Palette().paint(text), text)), {"水", "いりません"})
         for text, whole in (("昨日はいりました", "はいりました"), ("まだはいりません", "はいりません"), ("来週はいります", "はいります")):
             self.assertIn(whole, [word["surface"] for word in furigana.words(text)])
+        for text in ("傘はいりますか", "お水はいりますか"):
+            self.assertIn("いります", [word["surface"] for word in furigana.words(text)])
+        self.assertIn("はいります", [word["surface"] for word in furigana.words("お風呂はいりますか")])
         text = "部屋にはいります"
         self.assertEqual(set(colours(paint.Palette().paint(text), text)), {"部屋", "はいります"})
 
@@ -303,6 +306,8 @@ class SoundCase(Server):
             first = aloud.wav("水", slow=True)
             self.assertEqual(aloud.wav("水", slow=True), first)
             speak.assert_called_once()
+            with mock.patch.object(aloud, "UNCHECKED_S", 0), mock.patch.object(tts, "speak", side_effect=RuntimeError("no voice")):
+                self.assertEqual(aloud.wav("水", slow=True), first)
             accent.sound.return_value = checked
             with mock.patch.object(aloud, "UNCHECKED_S", 0):
                 self.assertEqual((aloud.wav("水"), aloud.wav("水", slow=True)), (checked, checked + b"slow"))

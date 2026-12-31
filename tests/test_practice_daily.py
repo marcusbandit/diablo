@@ -11,7 +11,7 @@ from hub import db, parts, personas, questions, settings
 from hub.parts.desktop import checkins, proactive
 from hub.parts.practice import coach, daily, practice, records
 from hub.parts.practice import store as practicestore
-from hub.parts.reminders import duereminders
+from hub.parts.reminders import conditions, duereminders
 
 from tests.test_checkins import CFG, ClockBase, said_at
 from tests.test_creatine import MINUTE, NOON, at
@@ -32,7 +32,7 @@ class WordsCase(unittest.TestCase):
     def test_lines_that_say_he_practised(self):
         for text in ("I practised my Japanese", "I practiced Japanese this morning", "Yes, I did my Japanese practice", "Just finished my Japanese session",
                      "I've already done my Japanese today", "done with Japanese for today", "My Japanese is done", "Japanese practice done",
-                     "I studied some kanji on the train", "I did my Japanese, what is next", "jeg har øvet japansk", "Okay, I finished my Japanese practice."):
+                     "I studied some kanji on the train", "I did my Japanese practice at university today", "I practised Japanese today since I had time", "I did my Japanese, what is next", "jeg har øvet japansk", "Okay, I finished my Japanese practice."):
             self.assertTrue(daily.says_so(text), text)
 
     def test_lines_that_do_not(self):
@@ -41,22 +41,25 @@ class WordsCase(unittest.TestCase):
                      "I need to get my Japanese done", "I practise Japanese every day", "I had Japanese food", "I almost finished my Japanese practice",
                      "start Japanese practice", "my practice is done", "I did a Japanese dish for dinner", "when I have done my Japanese I will eat", "",
                      "I studied Japanese in high school", "I've been studying Japanese since 2020", "I practised Japanese on Monday", "I have studied Japanese before",
-                     "I studied Japanese at university", "I studied Japanese as a kid"):
+                     "I studied Japanese at university", "I studied Japanese as a kid", "I practised Japanese yesterday, today I rest"):
             self.assertFalse(daily.says_so(text), text)
 
     def test_what_counts_as_asking_him(self):
         for text in ("Did you do your Japanese practice today?", "Morning! Have you practised yet?", "Have you done your Japanese today, sir?",
-                     "Did you get to practise today?", "Did you finish your Japanese session?", "Did you manage to study some kanji today?"):
+                     "Did you get to practise today?", "Did you finish your Japanese session?", "Did you manage to study some kanji today?",
+                     "Good evening, sir. It's Thursday. Have you practised yet?", "Yesterday went well. Did you practise your Japanese today?"):
             self.assertTrue(daily.asked(text), text)
         for text in ("Shall we practise some Japanese?", "Your Japanese went well.", "Did you practise Japanese yesterday?", "Did you eat?",
                      "Did you see the Japanese film?", "Did you have Japanese food?", "Did you practise the piano?", "Have you finished the Japanese book?"):
             self.assertFalse(daily.asked(text), text)
 
     def test_a_yes_to_the_question(self):
-        for text in ("yes", "Yeah, on the train", "I did", "already done", "Yes, just now", "yep, after lunch"):
+        for text in ("yes", "Yeah, on the train", "I did", "already done", "Yes, just now", "yes sir", "Yes I did, thanks", "yeah, this morning",
+                     "I have", "I've practised already", "Yes, I finished it earlier", "Yes, I did ten minutes"):
             self.assertTrue(daily.agrees(text), text)
         for text in ("no", "not yet", "yes, but I will do it later", "yes?", "okay", "Yes, remind me in an hour", "Sure, start it", "sure",
-                     "yes, let's start", "Yeah, ask me again in ten minutes", "yes, do it now"):
+                     "yes, let's start", "Yeah, ask me again in ten minutes", "yes, do it now", "yes, give me ten minutes", "yes, I'm about to", "yeah, go ahead",
+                     "I have to eat first", "yes, on it", "yes, after dinner", "yes, at once", "I have ten minutes"):
             self.assertFalse(daily.agrees(text), text)
 
     def test_the_card_takes_a_yes_only_for_what_is_done(self):
@@ -72,7 +75,8 @@ class WordsCase(unittest.TestCase):
         self.assertEqual(checkins.persona_of(card), personas.DIABLO)
 
     def test_reminders_that_ask_for_practice_and_nothing_else(self):
-        for text in (*OURS, "Let's start the day with a short round of Japanese practice.", "Practise Japanese at 14:00", "Practise kana with your Japanese cards"):
+        for text in (*OURS, "Let's start the day with a short round of Japanese practice.", "Practise Japanese at 14:00", "Practise kana with your Japanese cards",
+                     "Practise Japanese with Diablo", "Practise Japanese at lunch", "Practise Japanese again at nine", "Practise Japanese with Anki"):
             self.assertTrue(daily.asks_for_it(text), text)
         for text in ("Buy the Japanese study book", "Take your creatine", "Email the Japanese teacher about the study plan", "Japanese exam",
                      "Japanese session with Alex at the library", "Japanese study group", "Japanese practice in room 3", "Study Japanese at the cafe"):
@@ -321,6 +325,21 @@ class ReminderCase(DayBase):
             session(NOON + 600)
             loop.drop_practised(NOON + 660)
         self.assertEqual(close.call_args.args[:3], (found, "done", daily.WHY))
+
+    def test_a_purposed_one_goes_by_any_tick_after_it_came_due(self):
+        self.assertEqual(daily.needless(OURS[0], NOON, NOON - 60), "")
+        daily.tick("card", NOON - 30)
+        self.assertEqual(daily.needless(OURS[0], NOON, NOON - 60), daily.WHY)
+        self.assertEqual(daily.needless(OURS[0], NOON, NOON - 10), "")
+
+    def test_without_a_judgement_the_first_round_still_leaves_the_second(self):
+        found = {"client_id": "x", "text": OURS[1], "due": NOON, "conditions": {"awake": True, "done": True, "home": False, "late": "auto"}, "purposed": True}
+        session(NOON - 3 * 3600)
+        with mock.patch.object(conditions, "he_said_so", return_value=False):
+            self.assertEqual(conditions.done_already(found, NOON), "")
+            self.assertEqual(conditions.done_already(dict(found, purposed=False), NOON), daily.WHY)
+            session(NOON - 1200)
+            self.assertEqual(conditions.done_already(found, NOON), daily.WHY)
 
     def test_one_that_comes_due_is_judged_when_its_purpose_is_known(self):
         session(NOON - 7200)
