@@ -60,17 +60,29 @@ NEVER_KEYS = re.compile(r"(?:^|\+)(?:super|logo|win|meta)\b|^alt\+f4$|^ctrl\+q$|
 # What a button may not say for a step to be ordinary: money, words to other people, deleting, publishing, agreeing in his name.
 RISKY = re.compile(
     r"\b(?:pay|pays|paying|payment|buy|purchase|order now|place order|submit order|checkout|check out|subscribe|donate|tip|transfer|"
-    r"send(?! (?:a |the |me |another |one more )?(?:new |fresh |verification |login |security |sms |text |one[- ]time |confirmation )?(?:code|link|pin)s?\b)|"
+    r"send(?! (?:a |the |me |another |one more )?(?:(?:new |fresh |verification |login |security |sms |text |one[- ]time |confirmation )?(?:code|pin)s?|(?:new |fresh |verification |login |sign[- ]in |magic |confirmation )links?)\b)|"
     r"share|post|publish|invite|reply|forward|comment|message|tweet|"
     r"delete|remove|erase|wipe|discard|cancel (?:my |the )?(?:account|subscription|plan|order)|close (?:my |the )?account|unsubscribe|deactivate|"
     r"sign out|log out|logout|uninstall|format|reset|"
     r"agree|accept (?:the |all )?(?:terms|conditions|agreement|policy|policies)|terms|consent|sign (?:the )?(?:contract|agreement)|"
-    r"betal|køb|bestil|slet|fjern|afmeld|log ud|accepter|godkend vilkår)\b", re.I)
+    r"allow|authori[sz]e|grant|confirm|sign up|signup|register|create (?:an |my |your |the )?account|"
+    r"betal|køb|bestil|slet|fjern|afmeld|log ud|accepter|godkend|tillad|bekræft|opret konto|tilmeld)\b", re.I)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 HOST = re.compile(r"(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?", re.I)
 SPOKEN_AT = re.compile(r"\b([\w.+-]+) at ((?:[\w-]+\.)+[a-z]{2,})\b", re.I)
 SPOKEN_DOT = re.compile(r"\s+dot\s+", re.I)
 SECOND = {"co", "com", "org", "net", "ac", "gov", "edu", "ltd", "plc"}
+# Hosts where anybody may have a site of their own: one of them names only that site, never the whole host.
+SHARED = {"github.io", "gitlab.io", "vercel.app", "pages.dev", "workers.dev", "netlify.app", "herokuapp.com", "web.app", "firebaseapp.com",
+          "appspot.com", "blogspot.com", "wordpress.com", "wixsite.com", "squarespace.com", "myshopify.com", "glitch.me", "onrender.com",
+          "fly.dev", "surge.sh", "ngrok.io", "ngrok-free.app", "ngrok.app", "trycloudflare.com", "azurewebsites.net", "cloudfront.net",
+          "amazonaws.com", "duckdns.org", "ddns.net", "no-ip.org", "repl.co", "replit.app", "pythonanywhere.com", "notion.site",
+          "webflow.io", "framer.app", "carrd.co", "neocities.org", "000webhostapp.com", "sharepoint.com", "translate.goog"}
+# Names that end like a site but are files.
+FILES = {"md", "py", "txt", "json", "js", "ts", "sh", "png", "jpg", "jpeg", "gif", "pdf", "html", "htm", "csv", "toml", "yaml", "yml",
+         "log", "conf", "cfg", "ini", "zip", "tar", "gz", "rs", "go", "kt", "qml", "css", "lock", "env", "xml", "svg", "mp3", "mp4", "webp"}
+# Window names that are no window of their own: whatever is in front then, or an address the brain read somewhere.
+NO_WINDOW = re.compile(r"^(?:front|active|focused|current|top|this|that|it|0x[0-9a-f]+)$", re.I)
 PLACE = "[[code:{}]]"
 PLACED = re.compile(r"\[\[code:([\w-]{6,40})\]\]")
 
@@ -183,7 +195,7 @@ def host_of(target):
 def domain(host):
     """The part of a site's name its owner registered: play.google.com is google.com, shop.example.co.uk is example.co.uk."""
     labels = [label for label in str(host or "").lower().strip(".").split(".") if label]
-    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in SECOND:
+    if len(labels) >= 3 and (len(labels[-1]) == 2 and labels[-2] in SECOND or ".".join(labels[-2:]) in SHARED):
         return ".".join(labels[-3:])
     return ".".join(labels[-2:])
 
@@ -195,7 +207,8 @@ def heard(words):
 
 
 def named_sites(words):
-    return {domain(found[1]) for found in HOST.finditer(heard(words))}
+    """The sites his words name. A mail address names a person, not a site, and a file name is no site."""
+    return {domain(found[1]) for found in HOST.finditer(EMAIL.sub(" ", heard(words))) if found[1].rpartition(".")[2] not in FILES}
 
 
 def sites_of(job):
@@ -214,8 +227,8 @@ def desk_step(job, arguments):
     steps, window = steps_of(arguments), window_of(arguments)
     if not steps:
         return "it names no steps"
-    if not window or TERMINALS.search(window):
-        return "it does not say which window, or the window runs commands"
+    if not window or NO_WINDOW.match(window) or TERMINALS.search(window):
+        return "it does not name its window, or the window runs commands"
     if window not in job["windows"] and not job["broad"]:
         return f"the job has not worked in {window} yet"
     sites, words, opened = sites_of(job), heard(job["words"]), job["opened"]
@@ -223,6 +236,8 @@ def desk_step(job, arguments):
         kind = step.get("do")
         if kind not in STEPS:
             return f"it has a step {kind}"
+        if step.get("confirmed"):
+            return "a step of it says he confirmed it"
         if kind == "open":
             host = host_of(step.get("target"))
             if not host or domain(host) not in sites:
@@ -281,9 +296,19 @@ def covers(conv, kind, arguments, now=None):
     return not desk_step(job, arguments)
 
 
-def note(conv, kind, arguments):
-    """What a call the hub let run tells about the job: the window it works in, the sites it opens, the tabs it opens and closes."""
-    if kind not in (DESK, OPENS):
+def failed(said):
+    """Whether what a tool answered says it did not do it all: an error, a step that waits for a yes, a step that failed."""
+    try:
+        found = json.loads(str(said or ""))
+    except ValueError:
+        return str(said or "").lower().startswith(("not run", "not done", "error"))
+    return isinstance(found, dict) and any(found.get(key) for key in ("error", "needs_confirm", "failed_step", "asks"))
+
+
+def note(conv, kind, arguments, said=""):
+    """What a call that ran, on his words or his yes, tells about the job: the window it works in, the sites it opens, the tabs it
+    opens and closes. A call that did not go through says nothing."""
+    if kind not in (DESK, OPENS) or failed(said):
         return
     job = current(conv)
     if job is None:
@@ -295,7 +320,7 @@ def note(conv, kind, arguments):
         _keep(job)
         return
     window = window_of(arguments)
-    if window and window not in job["windows"]:
+    if window and not NO_WINDOW.match(window) and window not in job["windows"]:
         job["windows"].append(window)
     for step in steps_of(arguments) or []:
         if step.get("do") == "open":
@@ -357,6 +382,8 @@ def fill_codes(conv, arguments, now=None):
     if not steps or not any(PLACED.search(str(step.get("text") or "")) for step in steps):
         return arguments
     job = current(conv, now)
+    if job is None or desk_step(job, arguments):
+        raise LookupError("a login code is typed only as an ordinary step of the job he ordered: in a window it works in, with no step that waits for his yes")
 
     def put(found):
         with _lock:

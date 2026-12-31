@@ -1653,7 +1653,7 @@ def check_gated(body: GateIn, x_diablo_token: Optional[str] = Header(default=Non
                         turn=body.turn or told.get("turn") or None)
     own = toolcall.tools.BY_NAME.get(body.tool)
     verdict = toolcall.gate.clear(own, body.arguments, ctx) if own else toolcall.gate.check(body.tool, body.arguments, ctx, body.cwd)
-    return {"run": verdict.run, "said": verdict.said}
+    return {"run": verdict.run, "said": verdict.said, "his": verdict.his}
 
 
 @app.get("/v1/needs")

@@ -84,6 +84,7 @@ def run(name, arguments, ctx=None):
         if cleared.yes:
             gate.give_back(cleared.yes)
         return f"not done: {why}"
+    gate.noted(tool, arguments, ctx, cleared, said)
     if tool.refreshes:
         events.publish({"kind": "panel", "modules": [tool.refreshes, "today"]})
     return said

@@ -398,9 +398,12 @@ reference, `".file:name"` in the same folder:
   In a marked turn its ordinary steps run with no card: on act_on_desktop, a step in a window the job already
   works in, a page opened on a site his words or the job named, closing a tab the job opened, switching tabs,
   filling in what holds no secret, foreign address or unnamed site, and a click on a button that only goes on.
-  A step that pays, sends to somebody, deletes, signs out, agrees to terms, publishes, uses a terminal, or reaches a
-  site, address or window only the outside text named still goes to Jev and then a card. A broad yes of his ("do it
-  all", "you are in control") lets the job reach any of his windows but a terminal. A turn the hub starts itself has no job.
+  A step that pays, sends to somebody, deletes, signs out, agrees to terms, grants access, signs up, publishes, says it was
+  confirmed, uses a terminal, or reaches a site, address or window only the outside text named still goes to Jev and then a
+  card. A job learns its windows and sites only from calls that ran on his words or his yes and went through: a look or a
+  move of the focus in a marked turn teaches it nothing. Such a step runs on the desk with `--job`, so the hands check the
+  real button against the wider words and refuse a terminal (docs/hands.md). A broad yes of his ("do it all", "you are in
+  control") lets the job reach any window he named by name but a terminal. A turn the hub starts itself has no job.
 - `unasked=True` is for what the brain does by itself, such as keeping a fact: in a marked turn, a call his words do not ask
   for is left undone with no card.
 - A turn the hub starts itself says what it stands on: `brains.ask(..., order="what he asked for, in his words",

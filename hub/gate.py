@@ -79,6 +79,7 @@ class Verdict:
     run: bool
     yes: str = ""
     said: str = ""
+    his: bool = False  # it runs on his own words or his yes, not only because it reads or moves the focus in a turn that read outside text
 
 
 def does(tool, arguments):
@@ -326,15 +327,25 @@ def digest(tool, arguments, shown):
 
 
 def clear(tool, arguments, ctx):
-    """The verdict on one call, and the question to him when it needs one. It uses up the yes it finds. A call that may run tells
-    the job he ordered where it works (hub/jobs.py)."""
-    verdict = weigh(tool, arguments, ctx)
-    if verdict.run:
-        try:
-            jobs.note(ctx.conv, tool.job, arguments)
-        except Exception:
-            logger.exception("the job could not note %s", tool.name)
-    return verdict
+    """The verdict on one call, and the question to him when it needs one. It uses up the yes it finds."""
+    return weigh(tool, arguments, ctx)
+
+
+def own_turn(ctx):
+    """Whether the turn reads nothing from outside and answers a line of his, so all it does stands on his own words."""
+    told = outside.turn(ctx.guard)
+    return not outside.marks(ctx.guard) and not (told and told.get("message") is None)
+
+
+def noted(tool, arguments, ctx, verdict, said):
+    """After a call ran: what it tells the job he ordered about where it works (hub/jobs.py), when it ran on his words or his yes.
+    One that ran only because it reads or moves the focus teaches the job nothing, so no outside text can widen it."""
+    if not verdict.his or not tool.job:
+        return
+    try:
+        jobs.note(ctx.conv, tool.job, arguments, said)
+    except Exception:
+        logger.exception("the job could not note %s", tool.name)
 
 
 def job_covers(tool, arguments, ctx):
@@ -350,14 +361,14 @@ def job_covers(tool, arguments, ctx):
 
 
 def weigh(tool, arguments, ctx):
-    """clear() without what it notes."""
+    """The verdict on one call (clear)."""
     try:
         if not waits(tool, arguments, ctx.guard):
-            return Verdict(True)
+            return Verdict(True, his=own_turn(ctx))
         kind, sources = does(tool, arguments), outside.marks(ctx.guard)
         always = strict(tool, kind)
         if kind == ACT and not always and tool.locked_for(arguments) and not tool.fetches_for(arguments):
-            return Verdict(True)
+            return Verdict(True, his=own_turn(ctx))
         try:
             shown, wordless = card(tool, arguments, kind), None
         except NotDone as why:
@@ -371,14 +382,14 @@ def weigh(tool, arguments, ctx):
         return Verdict(False, said=f"Not run: the hub cannot tell what this call would do ({type(error).__name__}: {error}).")
     yes = said_yes(mark, ctx) if mark else ""
     if yes:
-        return Verdict(True, yes=yes)
+        return Verdict(True, yes=yes, his=True)
     if kind == ACT and not always:
         if job_covers(tool, arguments, ctx):
             rules.log("outside", "his job", tool.name, "", "gate", ctx.guard)
-            return Verdict(True)
+            return Verdict(True, his=True)
         if outside.covers(ctx.guard, outside.told(f"{tool.label} ({tool.name})", bound(tool, kind, arguments, {})[0]), sources):
             rules.log("outside", "his words", tool.name, "", "gate", ctx.guard)
-            return Verdict(True)
+            return Verdict(True, his=True)
         if tool.unasked:
             rules.log("outside", "left", tool.name, "", "gate", ctx.guard)
             return Verdict(False, said=f"Not done: he did not ask for this, and this turn read text from {' and '.join(sources)}. Leave it, and do not ask him about it.")
@@ -466,7 +477,7 @@ def ask(tool, kind, shown, mark, ctx):
     except ValueError as error:
         return Verdict(False, said=f"Not run, and he cannot be asked about it: {error}." + ("" if str(error) == questions.BARE else " Send less at once."))
     if questions.answered_by_rule(asked):
-        return Verdict(True)
+        return Verdict(True, his=True)
     with db.write() as conn:
         conn.execute("DELETE FROM gate_calls WHERE created < ?", (time.time() - KEEP_S,))
         conn.execute("INSERT INTO gate_calls (question, digest, created) VALUES (?, ?, ?)", (asked["id"], mark, time.time()))

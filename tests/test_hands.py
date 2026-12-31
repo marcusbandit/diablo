@@ -315,6 +315,33 @@ class Acting(unittest.TestCase):
         self.assertEqual(self.clicks, [])
         self.assertFalse(result["ok"])
 
+    def test_a_step_of_his_job_asks_for_wider_words(self):
+        publish = node(1, "button", "Publish", [1300, 100, 80, 20])
+        self.tree = FakeTree([publish], [publish])
+        result, code = hands.act("front", [{"do": "click", "id": 1}], job=True)
+        self.assertEqual(code, hands.EXIT_CONFIRM)
+        self.assertIn("Publish", result["needs_confirm"])
+        for label in ("Allow", "Create account", "Share", "Reply", "I agree", "Confirm", "Send link"):
+            self.assertTrue(hands.risky(label) or hands.JOB_RISKY.search(label), label)
+        self.assertFalse(hands.JOB_RISKY.search("Next") or hands.risky("Send new code") or hands.risky("Send a new link"))
+
+    def test_outside_a_job_the_words_stay_as_they_were(self):
+        publish = node(1, "button", "Publish", [1300, 100, 80, 20])
+        self.tree = FakeTree([publish], [publish])
+        self.assertEqual(hands.act("front", [{"do": "click", "id": 1}])[1], 0)
+
+    def test_a_step_of_his_job_in_a_terminal_asks(self):
+        terminal = dict(CLIENTS[1], **{"class": "kitty", "title": "Example Domain"})
+        with mock.patch.object(hands, "hypr", lambda *args: terminal if args == ("activewindow",) else fake_hypr(*args)):
+            result, code = hands.act("front", [{"do": "type", "text": "ls"}], job=True)
+        self.assertEqual(code, hands.EXIT_CONFIRM)
+        self.assertIn("run commands", result["needs_confirm"])
+        self.assertEqual(self.clicks, [])
+
+    def test_send_link_still_asks_everywhere(self):
+        for label in ("Send link", "Send the link", "Send a link"):
+            self.assertTrue(hands.risky(label), label)
+
     def test_a_risky_control_id_is_refused(self):
         result, code = hands.act("front", [{"do": "click", "id": 1}])
         self.assertEqual(code, hands.EXIT_CONFIRM)
