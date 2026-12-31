@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -115,16 +117,17 @@ class GroceriesTest {
 
     @Test
     fun anItemAddedWhileTappingHasItsSeatToo() = page("groceries-seat", Groceries(listOf(milk), listOf(bread), often = listOf(Often("Tofu", 3)))) {
-        hub.gates["/v1/act"] = CountDownLatch(1).also { gate ->
-            val chip = top("Tofu")
-            tap("Tofu")
-            play(200)
-            assertEquals(chip, rule.onAllNodesWithText("Tofu")[0].getUnclippedBoundsInRoot().top)
-            rule.onAllNodesWithText("Tofu")[1].performSemanticsAction(SemanticsActions.OnClick)
-            play(200)
-            assertTrue(rule.onAllNodesWithText("Tofu")[1].getUnclippedBoundsInRoot().top < top(S.Shop.bought))
-            gate.countDown()
-        }
+        val gate = CountDownLatch(1)
+        hub.gates["/v1/act"] = gate
+        val row = hasText("Tofu") and isToggleable()
+        tap("Tofu")
+        play(200)
+        val at = rule.onNode(row).getUnclippedBoundsInRoot().top
+        rule.onNode(row).performSemanticsAction(SemanticsActions.OnClick)
+        play(200)
+        rule.onNode(row).assertIsOn()
+        assertEquals(at, rule.onNode(row).getUnclippedBoundsInRoot().top)
+        gate.countDown()
     }
 
     @Test
