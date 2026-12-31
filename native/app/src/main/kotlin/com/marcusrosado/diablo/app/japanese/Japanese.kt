@@ -216,13 +216,13 @@ private fun Recap(last: Last) {
     val all = (last.right + last.missed).coerceAtLeast(1)
     Card(Modifier.fillMaxWidth(), gap = 16.dp) {
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Ring(last.right / all.toFloat(), Tint.green, size = 104.dp, thick = 13.dp, rest = if (last.missed > 0) Tint.red else Tint.press) { Figure("${last.right}", "/$all", size = 32) }
+            Ring(last.right / all.toFloat(), Tint.green, size = 104.dp, thick = 13.dp, rest = if (last.missed > 0) Tint.red else Tint.press, shares = true) { Figure("${last.right}", "/$all", size = 32) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Say(S.Learn.last, Type.title)
                 Say("${dayTitle(at.toLocalDate(), LocalDate.now())}, ${S.Learn.minutes((last.seconds / 60).toInt())}", Type.sub.quiet)
             }
         }
-        Entries(last.moved.map { m -> Entry(m.word, listOf(m.reading.takeIf { it != m.word }.orEmpty(), m.meaning).filter { it.isNotEmpty() }.joinToString("  "), trail = { Change(m.from, m.to) }) }, flat = true)
+        Entries(last.moved.map { m -> Entry(m.word, listOf(m.reading.takeIf { it != m.word }.orEmpty(), m.meaning).filter { it.isNotEmpty() }.joinToString("  "), lines = 1, trail = { Change(m.from, m.to) }) }, flat = true)
     }
 }
 

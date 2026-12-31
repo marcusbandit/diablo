@@ -330,5 +330,5 @@ private fun sized(name: String, size: Size?, usual: String, onChange: (Size?) ->
 
 private fun valued(name: String, value: String, unit: String, warn: Boolean = false, onUnit: (() -> Unit)? = null, onChange: (String) -> Unit) = Entry(name, ink = if (warn) Tint.attention else Color.Unspecified, trail = {
     Cell(value, { t -> onChange(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7)) }, name, Modifier.width(92.dp), Type.body.strong.tabular.copy(textAlign = TextAlign.End), number = true, fill = if (warn) Tint.attention.wash else Tint.press)
-    Box(Modifier.width(38.dp).clip(Shape.field).clickable(enabled = onUnit != null, role = Role.Button) { onUnit?.invoke() }.padding(horizontal = 4.dp, vertical = 8.dp)) { Say(unit, Type.sub.strong.ink(if (onUnit != null) Tint.accent else Tint.sub)) }
+    Box(Modifier.widthIn(min = 38.dp).clip(Shape.field).clickable(enabled = onUnit != null, role = Role.Button) { onUnit?.invoke() }.padding(horizontal = 4.dp, vertical = 8.dp)) { Say(unit, Type.sub.strong.ink(if (onUnit != null) Tint.accent else Tint.sub), lines = 1) }
 })

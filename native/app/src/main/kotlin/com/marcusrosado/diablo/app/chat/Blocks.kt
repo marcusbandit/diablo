@@ -108,6 +108,7 @@ private class Told(val title: String, val detail: String = "", val trailing: Str
 @Composable
 private fun Listed(title: String, items: List<Told>) {
     val context = LocalContext.current
+    if (items.isEmpty() && title.isNotEmpty()) Say(title, Type.sub.strong.quiet)
     Entries(
         items.map {
             val open = it.url.startsWith("https://") || it.url.startsWith("http://")

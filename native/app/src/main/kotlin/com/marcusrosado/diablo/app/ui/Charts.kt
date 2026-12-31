@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,10 +166,10 @@ fun Columns(
 }
 
 @Composable
-fun Ring(part: Float, color: Color, modifier: Modifier = Modifier, size: Dp = 84.dp, thick: Dp = 9.dp, aim: Float? = null, rest: Color = color.copy(alpha = 0.2f), content: @Composable BoxScope.() -> Unit = {}) {
+fun Ring(part: Float, color: Color, modifier: Modifier = Modifier, size: Dp = 84.dp, thick: Dp = 9.dp, aim: Float? = null, rest: Color = color.copy(alpha = 0.2f), shares: Boolean = false, content: @Composable BoxScope.() -> Unit = {}) {
     val at = eased(part.coerceIn(0f, 1f)) * grown()
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator({ at }, Modifier.fillMaxSize(), color, thick, rest, gapSize = minOf(4.dp, thick / 3))
+        CircularProgressIndicator({ at }, Modifier.fillMaxSize(), color, thick, rest, if (shares) StrokeCap.Butt else ProgressIndicatorDefaults.CircularDeterminateStrokeCap, if (shares) 1.5.dp else minOf(4.dp, thick / 3))
         if (aim != null && aim < 1f) Canvas(Modifier.fillMaxSize()) {
             val t = thick.toPx()
             drawArc(Tint.text, -90f + 360f * aim - 1.5f, 3f, false, Offset(t / 2, t / 2), Size(this.size.width - t, this.size.height - t), style = Stroke(t + 4.dp.toPx()))
