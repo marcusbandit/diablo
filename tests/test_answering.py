@@ -223,6 +223,79 @@ class TestAskedSince(unittest.TestCase):
         self.reply("Still open. Shall I merge pull request 12 in example now?")
         self.assertEqual(self.match("Yes")[1].choices, [0])
 
+    def beside(self, said, asked=ASKED, options=("Yes, merge it", "No, leave it open")):
+        """What a bare yes picks when the reply that shows the card says this."""
+        question = questions.ask("main", {"question": asked, "options": list(options)})
+        db.add_message("voice", "assistant", said, {"section": "diablo", "persona": personas.DIABLO, "objects": [questions.public(question)]})
+        found, verdict = self.match("Yes")
+        self.assertEqual(verdict.answers, self.match("Yes", about=said)[1].answers, said)
+        questions.close(question, "")
+        return found["id"] == question["id"] and verdict.answers and verdict.choices
+
+    def test_a_reply_beside_the_card_that_asks_for_anything_else(self):
+        for said in ("12 is green. Shall I merge pull request 13 too?", "Pull request 13 is green. Shall I merge it?", "It is green. Shall I delete the branch after the merge?",
+                     "Shall I merge the desk one?", "Shall I leave pull request 12 open?", "So you don't want me to merge it?", "Shall I check the pull request?",
+                     "Shall I keep it open?", "Shall I run the checks?", "Is it green?", "Did you merge it?", "Has the merge been done?", "Is it ready?", "Is it approved?",
+                     "The checks have not run yet. Shall I run them?", "Shall I start them?", "Shall I merge it when it is green?", "Thirteen is green too. Shall I merge it?",
+                     "Shall I merge all?", "When did you merge it?", "Did you merge pull request 12 in example?",
+                     "The branch is behind. Shall I put that right?", "The desk one is bigger. Shall I merge that one?"):
+            self.assertFalse(self.beside(said), said)
+        backup = ("Delete the old backup?", ("Yes, delete it", "No, keep the backup"))
+        self.assertFalse(self.beside("Shall I keep the old backup?", *backup))
+        self.assertEqual(self.beside("Shall I delete it now?", *backup), [0])
+        self.assertFalse(self.beside("So you don't want me to send it?", "Send the letter to Alex?", ("Yes, send it", "No, leave the letter")))
+        self.assertFalse(self.beside("Shall I merge main into dev?", "Merge dev into main?"))
+        self.assertEqual(self.beside("Shall I merge dev into main?", "Merge dev into main?"), [0])
+
+    def test_the_ways_a_reply_asks_to_go_on(self):
+        for said in ("Want me to do it?", "Do you want me to go ahead?", "Are you sure?", "Good to go?", "The checks passed. Ready to merge it?", "Shall I put it in?",
+                     "All 14 checks passed. Shall I merge it tonight?", "Happy for me to merge it?", "Do you approve?", "Shall I merge the fix?", "Shall I merge PR 12 on example?",
+                     "Shall I go ahead and merge it?", "Shall I merge this pull request?", "Shall I merge it into main?", "Is it okay if I merge it?", "All good to merge?",
+                     "It closes #44. Shall I merge it?", "Three files changed. Shall I merge it?", "Twelve is green. Shall I merge it?", "Is that okay?",
+                     "Is it okay?", "Is this okay with you?", "Shall I merge it right away?"):
+            self.assertEqual(self.beside(said), [0], said)
+        bill = ("Pay the bill from Alex?", ("Yes, pay the bill", "No, leave the bill"))
+        self.assertEqual(self.beside("It is 412 kr. Shall I pay it?", *bill), [0])
+        self.assertFalse(self.beside("Did you pay it?", *bill))
+        self.assertFalse(self.beside("Did you pay the bill from Alex?", *bill))
+        self.assertFalse(self.beside("Shall I run the tests?", "Run the release script?", ("Yes, run the release script", "No, leave the release")))
+        self.assertFalse(self.beside("Shall I delete the files?", "Delete the backup from May?", ("Yes, delete the backup", "No, keep the backup")))
+        self.assertFalse(self.beside("Shall I send the files?", "Send the letter to Alex?", ("Yes, send it", "No, leave the letter")))
+        self.assertEqual(self.beside("Shall I send it off?", "Send the letter to Alex?", ("Yes, send it", "No, leave the letter")), [0])
+        self.assertEqual(self.beside("It is 40 GB. Shall I delete it?", "Delete the old backup?", ("Yes, delete it", "No, keep the backup")), [0])
+        self.assertEqual(self.beside("It has 2 attachments. Shall I send it?", "Send the letter to Alex?", ("Yes, send it", "No, leave the letter")), [0])
+        self.assertEqual(self.beside("Shall I run it?", "Run the migration?", ("Yes, run the migration", "No, leave the database")), [0])
+        self.assertEqual(self.beside("Shall I cancel it?", "Cancel the order?", ("Yes, cancel the order", "No, keep the order")), [0])
+
+    def test_the_order_of_the_words_is_part_of_a_question(self):
+        question = {"question": "Merge dev into main?", "options": []}
+        self.assertTrue(answering.is_it("Shall I merge dev into main now?", question))
+        self.assertFalse(answering.is_it("Shall I merge main into dev?", question))
+
+    def test_asking_again_about_it_when_nothing_else_came_up(self):
+        db.add_message("voice", "user", "is it green", {"section": "diablo"})
+        self.reply("Green. They passed. Shall I merge it?")
+        for text in ("Yes", "Yes, merge it"):
+            self.assertEqual(self.match(text)[1].choices, [0], text)
+            self.assertEqual(self.match(text, about="Green. They passed. Shall I merge it?", spoken=True)[1].choices, [0], text)
+
+    def test_asking_later_for_the_opposite(self):
+        for asked in ("Shall I leave pull request 12 open?", "Shall I check the pull request?", "So you don't want me to merge it?", "Did you merge it?", "Is it ready?"):
+            self.reply(asked)
+            self.assertFalse(self.match("Yes")[1].answers, asked)
+            self.assertFalse(self.match("Yes", about=asked)[1].answers, asked)
+
+    def test_asking_again_after_he_turned_it_down(self):
+        db.add_message("voice", "user", "no leave it open", {"section": "diablo"})
+        self.reply("Good. Shall I merge it?")
+        self.assertFalse(self.match("Yes")[1].answers)
+
+    def test_asking_about_it_after_something_else_came_up(self):
+        db.add_message("voice", "user", "and what about the desk one", {"section": "diablo"})
+        self.reply("Green. Shall I merge it?")
+        for text in ("Yes", "Yes, merge it"):
+            self.assertFalse(self.match(text)[1].answers, text)
+
     def test_a_number_alone_names_nothing(self):
         questions.choose(self.question, [1], "", "voice")
         light = questions.ask("main", {"question": "Which lamp in the living room shall I dim?", "options": ["Desk", "Window"], "allow_text": True})
@@ -355,9 +428,12 @@ class TestUntoldVoice(unittest.TestCase):
             self.assertTrue(answering.unknown_voice(asked, "unchecked", text), text)
 
     def test_what_costs_him_and_what_does_not(self):
-        for words in ("Kill the process?", "Make the repo public?", "Text Alex?", "Forward it?", "Renew the domain?", "Commit it to main?", "Open the front door?", "Let him in?"):
+        for words in ("Kill the process?", "Make the repo public?", "Text Alex?", "Forward it?", "Renew the domain?", "Commit it to main?", "Open the front door?", "Let him in?",
+                      "Spend 40 euros on it?", "Wire 200 to Alex?", "Charge the card?", "Unsubscribe from the letter?", "Stop the server?", "Revert the change?",
+                      "Give Alex access?", "Skal jeg flette den?", "Sell the bike?", "Rent the car?", "Run the migration?", "Move the files to the bin?"):
             self.assertTrue(answering.costly({"question": words}), words)
-        for words in ("Shall I dim the bookshelf lamp?", "Show the signal in the plot?", "Open the live view?"):
+        self.assertTrue(answering.costly({"question": "Take the second one?", "options": [{"label": "Yes", "description": "It is 40 kr a month"}]}))
+        for words in ("Stop the music?", "Stop the timer?", "Shall I charge the phone tonight?", "Shall I dim the bookshelf lamp?", "Show the signal in the plot?", "Open the live view?"):
             self.assertFalse(answering.costly({"question": words}), words)
         self.assertFalse(answering.costly({"question": "Did you pay the rent?", "action": {"kind": "reminder"}}))
 

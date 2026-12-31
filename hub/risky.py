@@ -29,6 +29,12 @@ FILE_TOOLS = {"rm", "rmdir", "mv", "cp", "chown", "chmod", "chgrp", "tee", "ln",
               "shred", "mkdir", "tar", "unzip", "rsync", "make", "sed", "chattr", "setfacl"}
 READ_MAX = 1 << 18
 NAMED_HERE = re.compile(r"(?:^|[;&|\n])\s*GH_REPO=[\w./-]+\s+gh\b")
+PR_VERBS = {"", *"checkout checks close co comment create diff edit help list lock ls merge new ready reopen revert review status unlock update-branch view".split()}
+ISSUE_VERBS = {"", *"artifact close comment create delete develop edit help list lock ls new pin reopen status transfer unlock unpin view".split()}
+MERGES = re.compile(r"\bpr\s+(?:-\S+\s+)*merge\b|\bautomerge\b", re.I)
+# Several words a name stood for: A="12 --add-label bug"; gh pr edit $A
+PACKED = re.compile(r"^(?:#?\d+|--?[\w-]+|https://\S+)\s+(?:--?\w|#?\d+\s|\S+$)")
+FILLED_IN = re.compile(r"[$`{}]")
 MODE = re.compile(r"^\d+$")
 PULL_URL = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
@@ -115,7 +121,7 @@ def in_shell(text, host="", cwd=""):
     loose = "GH_REPO" in NAMED_HERE.sub(" ", text)
     wrote = {shellread.joined(command.cwd, name): " ".join((*command.words, command.stdin, *command.runs)) for command in commands for name, _ in command.into}
     for command in commands:
-        out += in_command(command, loose, wrote)
+        out += in_command(command, loose, wrote, text)
     return out
 
 
@@ -138,8 +144,10 @@ def speaks_for_him(name, words, line):
     return bool(COMPLETIONS.search(line) and (HUB.search(line) or own and own in line))
 
 
-def in_command(command, loose=False, wrote=None):
+def in_command(command, loose=False, wrote=None, text=""):
     out = []
+    if command.words and command.words[0].startswith("$") and MERGES.search(text):
+        raise Unclear("merge", "write the gh line itself instead of a name for it")
     if command.root:
         fed = ("<", *filter(None, (command.stdin or command.fed, *command.reads))) if command.stdin or command.fed or command.reads else ()
         words = (*command.under, *command.words, *fed)
@@ -148,7 +156,7 @@ def in_command(command, loose=False, wrote=None):
     name, words = command.name, list(command.words)
     line = " ".join(words)
     if name == "gh":
-        out += in_gh(command, words[1:], loose, wrote)
+        out += in_gh(command, words[1:], loose, wrote, text)
     elif name not in READERS and "github.com" in line:
         out += by_api(command, line + " " + command.stdin)
     if name not in READERS and T3_WORD.search(line):
@@ -178,8 +186,23 @@ def labels(line):
     return [label.strip() for name, value in line.options if name in ("--add-label", "--label", "-l") for label in value.lower().split(",")]
 
 
-def in_gh(command, words, loose=False, wrote=None):
+def hidden(word, command, text):
+    """Whether a line holds this word somewhere else than in this command."""
+    return text.lower().count(word) > " ".join((*command.words, "" if "xargs" in text else command.stdin)).lower().count(word)
+
+
+def in_gh(command, words, loose=False, wrote=None, text=""):
+    if ghline.read(words)[:2] in (("pr", "edit"), ("issue", "edit"), ("pr", "merge")):
+        words = [part for word in words for part in (word.split() if PACKED.match(word) else [word])]
     line = ghline.read(words)
+    given, sets = command.fed or command.reads or "xargs" in text and command.stdin, line.verb in ("create", "new", "edit")
+    known = PR_VERBS if line.group == "pr" else ISSUE_VERBS if line.group == "issue" else None
+    if "$" in line.group + line.verb or known and line.verb not in known or given and (not line.group or known and not line.verb) \
+            or sets and (any(FILLED_IN.search(label) for label in labels(line)) or given and (MERGE_LABEL in labels(line) or "" in labels(line))):
+        raise Unclear("merge", "write out what gh is to do, to which number, and every label in the line itself, so it can be read first")
+    held = MERGE_LABEL if line.verb == "edit" else "/merge" if line.group == "api" and line.asks != "GET" else ""
+    if held and hidden(held, command, text) and any("$" in word or given for word in line.rest or ("",)):
+        raise Unclear("merge", "write it as gh pr merge <number> -R owner/name")
     if line.group == "api":
         text = " ".join((*words, command.stdin))
         if "graphql" in line.rest or API_LABEL.search(text) and not API_WORDS.search(text):
@@ -197,13 +220,17 @@ def in_gh(command, words, loose=False, wrote=None):
         raise Unclear("merge", f"open it without the {MERGE_LABEL} label; merging it is a step of its own, gh pr merge <number> -R owner/name")
     if line.verb not in ("merge", "edit"):
         return []
-    link = PULL_URL.search(" ".join(line.rest))
-    if link:
-        return [merge(link[1], link[2], "")]
+    links = [link for link in map(PULL_URL.search, line.rest) if link]
+    if line.verb == "merge":
+        links = links[:1]
+    if len(links) == len(line.rest) or links and line.verb == "merge":
+        return [merge(link[1], link[2], "") for link in links]
     if loose and not line.last("-R", "--repo"):
         raise Unclear("merge", "write it as gh pr merge <number> -R owner/name")
-    number = next((word.lstrip("#") for word in line.rest if word.lstrip("#").isdigit()), "")
-    return [merge(repo or origin(command), number, "write it as gh pr merge <number> -R owner/name")]
+    where, how = repo or origin(command), "write it as gh pr merge <number> -R owner/name"
+    if line.verb == "merge":
+        return [merge(where, next((word.lstrip("#") for word in line.rest if word.lstrip("#").isdigit()), ""), how)]
+    return [merge(link[1], link[2], how) if (link := PULL_URL.search(word)) else merge(where, word, how) for word in line.rest or ("",)]
 
 
 def in_files(command, line, wrote):
@@ -241,7 +268,7 @@ def by_api(command, text, asks=""):
         return []
     if not asked[2]:
         raise Unclear("merge", "merge through a pull request: gh pr merge <number> -R owner/name")
-    if asks == "GET" or not asks and re.search(r"(?:-X|--method|--request)[ =]?GET\b", text):
+    if asks == "GET" or asks == "DELETE" and not API_MERGE.search(text) or not asks and re.search(r"(?:-X|--method|--request)[ =]?GET\b", text):
         return []
     repo = asked[1]
     if repo.startswith(("{", ":")):

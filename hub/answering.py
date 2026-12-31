@@ -52,9 +52,33 @@ OWN_SURE = 0.6
 NO_SURE = 0.7
 WEIGHTY_SURE = 0.9
 UNCHECKED = "unchecked"
-ASKING = {"shall", "should", "can", "may", "could", "would", "want", "wants", "did", "does", "me", "now", "still", "so", "sir", "right", "skal", "må", "kan", "jeg", "nu"}
+ASKING = {"shall", "should", "can", "may", "could", "would", "want", "wants", "did", "does", "me", "now", "still", "so", "sir", "right", "to", "we", "are", "you", "sure", "good", "skal", "må", "kan", "jeg", "nu"}
 SMALL = {"the", "for", "with", "from", "into", "out", "off", "and", "too", "all", "new", "put", "get", "til", "med", "fra", "ind", "ud"}
 GO_ON = {"go", "ahead", "do", "it", "that", "this", "them", "one", "ones", "put", "in", "proceed", "continue", "start", "run", "yes", "no", "det", "den", "gør"}
+# The ways to ask for a card's own thing without naming it: "Ready to go?"
+GO_SAYS = (GO_ON | {"ready", "approve", "happy", "klar"}) - {"yes", "no", "run", "start", "them", "ones"}
+# How it stands, and small words that name no other thing: "They passed. Shall I merge the fix now?"
+STANDS = {"green", "ready", "check", "checks", "tests", "files", "lines", "commits", "passed", "pass", "passing", "done", "finished", "status", "yet", "has", "have", "been",
+          "everything", "looks", "pr", "pull", "request", "then", "since", "is", "was", "fix", "change", "changes", "tonight", "today", "happy",
+          "they", "these", "those", "there", "its", "it's", "they're", "the", "for", "with", "from", "in", "on", "at", "of", "til", "med", "fra", "i", "på", "grøn",
+          "klar", "færdig", "away", "straight", "off"}
+# What a merge card may be called without its name, and what is a thing of its own on any other card.
+MERGED = {"files", "lines", "commits", "tests", "check", "checks", "fix", "change", "changes", "pr", "pull", "request"}
+# Words for something else than the card: "Shall I put that right?"
+OTHER_RE = re.compile(r"\bthat one\b|\bput (?:it|that|this|them|things) right\b", re.I)
+# How a sentence asks whether something has happened or how it stands, which a yes to a card never answers.
+HAPPENED_RE = re.compile(r"^\W*(?:(?:so|and|ok|okay|but|well|oh|sir|then)\W+)*(?:did(?! you want)|has|have|had|was|were|is|isn't|er|har|blev|when|which|who|what|how|why|where)\b", re.I)
+# Words that ask for leave, or say where a merge goes when the card does not.
+MAY_I_RE = re.compile(r"\b(?:is (?:it|that) |(?:are )?(?:we|you) )?(?:all )?(?:ok(?:ay)?|fine|alright|all right|good|set)(?: with you)? (?:if i|for me to|to)\b", re.I)
+# "Is that okay with you?" asks to go on.
+LEAVE_RE = re.compile(r"^\W*is (?:it|that|this) (?:all )?(?:ok(?:ay)?|fine|alright|right)(?: (?:with|by) you)?(?:,? sir)?\W*$", re.I)
+INTO_MAIN_RE = re.compile(r"\binto main\b", re.I)
+NUMBERS = {word: str(number) for number, word in enumerate("""two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
+seventeen eighteen nineteen twenty""".split(), 2)}
+NUMBERS_RE = re.compile(rf"\b(?:{'|'.join(NUMBERS)})\b", re.I)
+# A number that only counts something names nothing.
+COUNTED_RE = re.compile(r"\d+(?:[.,:]\d+)*\s*(?:%|(?:of|out of|/)\s*\d+|(?:new |changed |more |of the )?(?:checks?|tests?|files?|lines?|commits?|attachments?|photos?|pages?|messages?|items?"
+                        r"|people|seconds?|minutes?|hours?|days?|weeks?|months?|years?|times|[kmgt]i?b)\b)|\b(?:clos|fix|solv)(?:es|ed)? #?\d+", re.I)
 OWN, NO, SOME = "own", "no", "some"
 OWN_MEANS = "he really answers the question, but with something that is none of the options, or with a condition"
 NO_MEANS = "he does not answer it: he hesitates, asks for time, asks something back, only comments, or talks about something else"
@@ -290,8 +314,8 @@ async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=N
         verdict = verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
     else:
         verdict = await judge(found[0], text, spoken)
-    if verdict.kind == "pick" and found[0]["id"] not in cards and not (about and _is_for(found[0], about)):
-        where = None if spoken and weighty(found[0]) else room
+    where = None if spoken and weighty(found[0]) else room
+    if verdict.kind == "pick" and found[0]["id"] not in cards and not (about and _is_for(found[0], about, _lines(found[0], conv, where, skip))):
         if not names_its_pick(found[0], text, verdict, spoken, _asked_words(found[0], conv, where, about, later, skip)) and (
                 asked_elsewhere(found[0], conv, where, about, later=later, to=questions.whose(found[0]) if questions.whose(found[0]) in (called, window) else None)
                 or weighty(found[0]) and moved_on(found[0], conv, where, skip)):
@@ -324,8 +348,10 @@ def _lines(question, conv, room, skip=None):
 def _asked_words(question, conv, room, about="", later=(), skip=None):
     """The words of everything else he was asked since this question."""
     moment = questions.stamp(question)
-    texts = [about, *later, *(line["text"] for line in _lines(question, conv, room, skip)
-                              if line["role"] != "user" and not (_shows(line, question) and _fits(line["text"], question)))]
+    lines = _lines(question, conv, room, skip)
+    kept = _only_about(question, lines)
+    texts = [about, *later, *(line["text"] for line in lines
+                              if line["role"] != "user" and not ((_shows(line, question) or kept) and _fits(line["text"], question)))]
     asked = [part for text in texts for part in questions_in(text) if not is_it(part, question)]
     asked += [str(each.get("question") or "") for each in questions.live(None) if each["id"] != question["id"] and questions.seen_at(each) > moment]
     return {word for part in asked for word in questions._words(part)}
@@ -333,13 +359,56 @@ def _asked_words(question, conv, room, about="", later=(), skip=None):
 
 def moved_on(question, conv, room=sections.MAIN_ID, skip=None):
     """Whether he said something since he was last asked this, so a bare yes may be for what came back."""
-    said = False
-    for line in _lines(question, conv, room, skip):
+    said, lines = False, _lines(question, conv, room, skip)
+    kept = _only_about(question, lines)
+    for line in lines:
         if line["role"] == "user":
             said = True
-        elif any(is_it(part, question) for part in questions_in(line["text"])) or _shows(line, question):
+        elif any(is_it(part, question) for part in questions_in(line["text"])) or kept and _asks_again(line, question) or _shows(line, question):
             said = False
     return said
+
+
+def _doing(question):
+    """The question and its options that do something, as one text."""
+    options = question.get("options") or []
+    return " \n".join(str(each or "") for each in (question.get("question"), *(option.get(key) for index, option in enumerate(options) if not leaves_it(question, index)
+                                                                              for key in ("label", "description"))))
+
+
+def _numbers(text, card=""):
+    """The numbers a text names something by. A price names nothing beside a card that has none."""
+    text = COUNTED_RE.sub(" ", NUMBERS_RE.sub(lambda found: NUMBERS[found[0].lower()], str(text or "")))
+    return set(re.findall(r"\d+", text if money.SUM.search(card) else money.SUM.sub(" ", text)))
+
+
+def _names_a_number(text, question):
+    """Whether a text names a number the card does not."""
+    card = _doing(question)
+    return not _numbers(text, card) <= _numbers(card, card)
+
+
+def _acts(text):
+    """What a text would do, by its verbs: merg, delet, send."""
+    return {found[0].lower() for pattern in (WEIGHTY_RE, COSTLY_RE) for found in pattern.finditer(str(text or ""))}
+
+
+def _says_no(text, question):
+    """Whether a text speaks of leaving it: "Shall I leave it open?", "You don't want me to?". Not when the question itself does."""
+    return any(word in LEAVES | CALLS_OFF or word.endswith("n't") for word in set(questions._words(text)) - set(questions._words(question.get("question"))))
+
+
+def _only_about(question, lines):
+    """Whether nothing in these lines names anything the card does not, and he did not turn it down, so an "it" in them is
+    what the card asks about."""
+    known = _telling(_doing(question)) | GO_SAYS | STANDS
+    return all({word for word in _telling(line["text"]) if not word.isdigit()} <= known and not _names_a_number(line["text"], question)
+               and not (line["role"] == "user" and _says_no(line["text"], question)) for line in lines)
+
+
+def _asks_again(line, question):
+    """Whether a line of hers asks for this once more, in other words."""
+    return line["role"] != "user" and bool(questions_in(line["text"])) and _fits(line["text"], question)
 
 
 def _shows(line, question):
@@ -347,21 +416,52 @@ def _shows(line, question):
 
 
 def _fits(text, question):
-    """Whether everything a text asks can be this question in other words: it shares a telling word, or only says to go on."""
+    """Whether everything a text asks can be this question in other words: it shares a telling word, or only says to go on.
+    When a wrong yes could cost him it has to ask for the same action, and the text names no number the card does not."""
+    if weighty(question):
+        return not _names_a_number(text, question) and all(_asks_for_it(part, question) for part in questions_in(text))
     options = [option.get("label") for index, option in enumerate(question.get("options") or []) if not leaves_it(question, index)]
     known = {word for said in (question.get("question"), *options) for word in _telling(said) if len(word) > 2 and word not in SMALL}
     return all(_telling(part) & known or _telling(part) <= GO_ON for part in questions_in(text))
 
 
-def _is_for(question, about):
-    """Whether the text his line answers asks this question."""
-    return asks_about(about, question) or _said_with(question, about)
+def _asks_for_it(part, question):
+    """Whether a sentence asks for just what a yes to this question does: only to go on, or the same action, with nothing
+    named the card does not name and in the same order."""
+    doing = _doing(question)
+    if LEAVE_RE.match(part):
+        return True
+    if OTHER_RE.search(part):
+        return False
+    part = MAY_I_RE.sub("shall i", part)
+    if not re.search(r"\binto\b", doing, re.I):
+        part = INTO_MAIN_RE.sub(" ", part)
+    if _says_no(part, question) or HAPPENED_RE.match(part):
+        return False
+    said = _telling(part)
+    if said <= GO_SAYS:
+        return True
+    acts = _acts(doing)
+    shared = said & _telling(question.get("question")) - STANDS
+    if not (_acts(part) <= acts and (_acts(part) or shared & {"run", "start"} and said <= GO_SAYS | _telling(doing)) if acts else shared):
+        return False
+    asked = questions._words(question.get("question"))
+    stands = STANDS if re.search(r"\bmerg", doing, re.I) else STANDS - MERGED
+    named = [word for word in questions._words(part) if word in said - stands - GO_SAYS]
+    places = [asked.index(word) for word in named if word in asked]
+    return set(named) <= _telling(doing) and places == sorted(places)
+
+
+def _is_for(question, about, lines=()):
+    """Whether the text his line answers asks this question. lines are what was said since."""
+    return asks_about(about, question) or _said_with(question, about) or bool(questions_in(about)) and weighty(question) and _only_about(question, lines) and any(
+        " ".join(str(about).split()) in " ".join(line["text"].split()) and _asks_again(line, question) for line in lines)
 
 
 def asked_elsewhere(question, conv, room=sections.MAIN_ID, about="", to=None, later=()):
     """Whether he was asked something else after this question, so a short answer may be for that. about, the text his line
     answers, settles it when it holds this question's words."""
-    if about and _is_for(question, about):
+    if about and _is_for(question, about, _lines(question, conv, room)):
         return False
     if about and ASKS_RE.search(about):
         return True
@@ -381,7 +481,8 @@ def _said_with(question, text):
     said = " ".join(str(text).split())
     if weighty(question) and not _fits(text, question):
         return False
-    return any(said in " ".join(line["text"].split()) for line in db.messages_since(questions.stamp(question)) if _shows(line, question))
+    return any(said in " ".join(line["text"].split()) and not (weighty(question) and _names_a_number(line["text"], question))
+               for line in db.messages_since(questions.stamp(question)) if _shows(line, question))
 
 
 def questions_in(text):
@@ -394,9 +495,10 @@ def _telling(text):
 
 
 def is_it(part, question):
-    """Whether a sentence asks this very question: the same telling words and no other."""
-    wanted = _telling(question.get("question"))
-    return bool(wanted) and wanted == _telling(part)
+    """Whether a sentence asks this very question: the same telling words in the same order and no other, and not whether it
+    was done already."""
+    wanted, given = (list(dict.fromkeys(word for word in questions._words(said) if word in _telling(said))) for said in (question.get("question"), part))
+    return bool(wanted) and wanted == given and (not HAPPENED_RE.match(str(part)) or HAPPENED_RE.match(str(question.get("question"))) is not None)
 
 
 def asks_about(text, question):
@@ -443,6 +545,8 @@ def record(question, verdict, text, source):
 COSTLY_RE = re.compile(
     r"\b(?:push|transfer|trash|format|reset|drop|purge|clear|empty|discard|destroy|send money|donat|tip\b|sign(?:s|ed|ing)?\b|share|grant|unlock|disable|turn off|publicer|udgiv|fjern|send"
     r"|call\b|text\b|forward|invit|accept|upgrad|renew|commit|kill|public\b|door\b|gate\b|let \w+ in\b|ring til|opgrader|forny|accepter|åbn"
+    r"|spen[dt]\b|costs?\b|price|wire\b|sell\b|rent\b|migrat|\bbin\b|charge\b(?! (?:the |your |my )?(?:phone|watch|laptop|headphones|battery))|withdraw|unsubscri"
+    r"|stop\b(?! (?:the |this |my )?(?:music|timer|alarm|song|video|track|radio|playback|countdown))|revert|roll(?:ing)? ?back|undo\b|access\b|flet|hæv\b|afmeld|træk\b|adgang"
     r"|overfør|del\b|nulstil|tøm|afbestil|installer|afinstaller|genstart)", re.I)
 LEAVES = questions.NEGATIONS | {"leave", "keep", "wait", "later", "lad", "behold", "vent"}
 CALLS_OFF = {"cancel", "skip", "stop", "annuller"}
@@ -455,8 +559,10 @@ def costly(question):
     action = question.get("action") or {}
     if action.get("kind") in SAFE_KINDS and action.get("checkin") not in FOR_A_THREAD:
         return False
-    said = [question.get("question")] + [option.get("label") for option in question.get("options") or []]
-    return bool(question.get("plain") or money.spends(question) or weighty(question) or COSTLY_RE.search(" ".join(str(each or "") for each in said)))
+    options = question.get("options") or []
+    said = " ".join(str(each or "") for each in (question.get("question"), *(option.get(key) for option in options for key in ("label", "description"))))
+    return bool(question.get("plain") or money.spends(question) or weighty(question) or COSTLY_RE.search(said) or WEIGHTY_RE.search(said)
+                or money.SUM.search(said))
 
 
 def leaves_it(question, index):
@@ -561,6 +667,8 @@ def asked_since(question, room=sections.MAIN_ID, to=None, now=None, lines=True):
 
 def _asks_in(question, lines, to=None):
     """Whether one of these lines asks him anything but this question."""
+    lines = list(lines)
+    kept = _only_about(question, lines)
     for line in lines:
         blocks = [each for each in (line["meta"] or {}).get("objects") or [] if questions.asks(each)]
         if line["role"] == "user" or to and personas.of_message(line) != to:
@@ -569,7 +677,8 @@ def _asks_in(question, lines, to=None):
             if weighty(question) and not _fits(line["text"], question):
                 return True
             continue
-        if blocks or ASKS_RE.search(line["text"]) and not asks_about(line["text"], question):
+        if blocks or ASKS_RE.search(line["text"]) and not asks_about(line["text"], question) \
+                and not (kept and _asks_again(line, question)):
             return True
     return False
 

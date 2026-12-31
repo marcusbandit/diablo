@@ -420,7 +420,7 @@ def brain(ctx):
         problems.append(t("brain.hub_down"))
         ui.warn(t("brain.hub_down"))
         return finished(problems)
-    if not ctx.put_settings(settings):
+    if not ctx.put_settings(settings, usual={"brain.backend": "claude"}):
         problems.append(t("brain.settings_failed"))
     ui.note(t("brain.asking"))
     reply = ctx.api("POST", "/v1/chat", {"text": t("brain.first_line")}, timeout=240)

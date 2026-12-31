@@ -219,7 +219,7 @@ def held(key):
     return str(key or "") == "gate.tools" or str(key or "") in parts.guarded()
 
 
-STEERS = ("brain.", "llm_", "provider.", "route.", "gate_")
+STEERS = ("brain.", "llm_", "provider.", "route.", "gate_", "rank.")
 # The settings that name the model a part of the hub works with. hub/brainlist.py puts them here.
 MODELS_KEPT = set()
 
