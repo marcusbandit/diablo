@@ -169,7 +169,6 @@ private fun Climb(log: TrainLog, group: Group?) {
             for (e in all) Swatch(e.name, e.group.ink, e.id == id) { id = e.id }
         }
         Figure("${at.best}", listOfNotNull(unit, weight(at.kg, at.kind)).joinToString(" "), size = 40) {
-            Spacer(Modifier.weight(1f))
             val first = points.first()
             if (points.size > 1) {
                 val by = at.best - first.best

@@ -55,7 +55,6 @@ private fun ColumnScope.Foods(what: String, foods: List<Food>, photos: List<Stri
     val sum = Macro.entries.associate { m -> m.key to now.sumOf { it.n[m.key] ?: 0.0 } }
     Pictures(photos)
     Figure(thousands(kcal), "kcal", size = 44) {
-        Spacer(Modifier.weight(1f))
         at?.let { Say(it, Type.sub.quiet.tabular, Modifier.alignByBaseline()) }
     }
     Split(kcalParts(kcal, sum), tall = 22.dp)

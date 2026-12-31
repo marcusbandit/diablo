@@ -97,11 +97,13 @@ fun Meter(part: Float, color: Color, modifier: Modifier = Modifier, tall: Dp = 8
 }
 
 @Composable
-fun Figure(value: String, unit: String, modifier: Modifier = Modifier, size: Int = 52, ink: Color = Tint.text, trailing: @Composable RowScope.() -> Unit = {}) {
+fun Figure(value: String, unit: String, modifier: Modifier = Modifier, size: Int = 52, ink: Color = Tint.text, trailing: (@Composable RowScope.() -> Unit)? = null) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Fit(value, Type.number(size).ink(ink), Modifier.weight(1f, fill = false).alignByBaseline())
-        if (unit.isNotEmpty()) Say(unit, Type.sub.strong.quiet, Modifier.alignByBaseline())
-        trailing()
+        Row(Modifier.weight(1f, fill = trailing != null).alignByBaseline(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Fit(value, Type.number(size).ink(ink), Modifier.weight(1f, fill = false).alignByBaseline())
+            if (unit.isNotEmpty()) Say(unit, Type.sub.strong.quiet, Modifier.alignByBaseline())
+        }
+        trailing?.invoke(this)
     }
 }
 

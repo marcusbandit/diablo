@@ -46,7 +46,7 @@ private fun Line(e: Entry, at: Int, of: Int, fill: Color, flat: Boolean) {
     val lead = e.lead ?: e.on?.takeIf { !e.flips }?.let { on -> { if (e.many) Checkbox(on, null) else RadioButton(on, null) } }
     val trail: (@Composable () -> Unit)? = e.trail?.let { { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), content = it) } }
     val sub: (@Composable () -> Unit)? = if (e.sub.isEmpty() && e.under == null) null else ({
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(top = if (e.sub.isEmpty()) 4.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (e.sub.isNotEmpty()) Text(e.sub)
             e.under?.invoke(this)
         }
