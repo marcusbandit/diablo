@@ -19,6 +19,7 @@ import com.marcusrosado.diablo.app.meals.ink
 import com.marcusrosado.diablo.app.meals.label
 import com.marcusrosado.diablo.app.meals.rememberMeals
 import com.marcusrosado.diablo.app.pick
+import com.marcusrosado.diablo.app.calendar.CalendarTile
 import com.marcusrosado.diablo.app.reminders.ReminderTile
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.app.workout.Days
@@ -53,6 +54,7 @@ fun Overview(shown: Boolean, onOpen: (Place) -> Unit) {
                 needs()
                 MealTile { onOpen(Place.MEALS) }
                 ReminderTile { onOpen(Place.REMINDERS) }
+                CalendarTile { onOpen(Place.CALENDAR) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TrainTile { onOpen(Place.WORKOUT) }
@@ -66,6 +68,7 @@ fun Overview(shown: Boolean, onOpen: (Place) -> Unit) {
                 TrainTile { onOpen(Place.WORKOUT) }
                 LearnTile { onOpen(Place.JAPANESE) }
                 ReminderTile { onOpen(Place.REMINDERS) }
+                CalendarTile { onOpen(Place.CALENDAR) }
                 WorkTile()
             }
         }

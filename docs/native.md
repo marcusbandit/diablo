@@ -15,11 +15,11 @@ everything it does.
 | Workout | The body coloured by the sets of the last seven days, today's plan, sets a week, and the best set over time. Each set is logged with its own reps. A tap on a muscle group narrows every graph to it. |
 | Japanese | Practice by voice or typing with the pitch drawn, and his words by colour. |
 | Reminders | What comes, by day, soonest first, and what waits until he is home. A tap opens one, to cancel it. A new one is asked for in the message box at the foot. |
+| Calendar | The month with a mark for every entry and a bar for what lasts days, the days ahead, and the study plan with its credits and the what-if plans beside the real one. A tap on a day shows that day. |
 | Welcome | First launch, and again from Settings. Notifications are its last step. |
 
 What `app/` has and this does not yet: Voice, the assistant role and wake words, the floating face,
-groceries, calendar, usage, health and location, the updater, and readings over the kanji in the
-conversation.
+groceries, usage, health and location, the updater, and readings over the kanji in the conversation.
 
 ## How it is built
 
