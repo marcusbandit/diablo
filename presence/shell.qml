@@ -1549,7 +1549,7 @@ ShellRoot {
         property var next: null
         readonly property string script: 'dir="$1/$$"; shift; mkdir -p "$dir" || exit 1; '
             + 'trap \'[ -n "$child" ] && kill "$child" 2>/dev/null; rm -rf "$dir"; exit 143\' TERM; '
-            + 'n=0; for url; do n=$((n + 1)); curl -sf --max-time 10 -H "X-Diablo-Token: $DIABLO_COACH_TOKEN" -o "$dir/$n.wav" "$url" & child=$!; wait "$child" || { rm -rf "$dir"; exit 1; }; done; '
+            + 'n=0; for url; do n=$((n + 1)); curl -sf --max-time 20 -H "X-Diablo-Token: $DIABLO_COACH_TOKEN" -o "$dir/$n.wav" "$url" & child=$!; wait "$child" || { rm -rf "$dir"; exit 1; }; done; '
             + 'i=1; while [ "$i" -le "$n" ]; do pw-play "$dir/$i.wav" & child=$!; wait "$child"; i=$((i + 1)); done; rm -rf "$dir"'
 
         function start() {

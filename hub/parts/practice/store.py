@@ -98,6 +98,20 @@ CREATE TABLE IF NOT EXISTS coach_aids (
     aid TEXT NOT NULL,
     added REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS coach_examples (
+    lang TEXT NOT NULL DEFAULT 'ja',
+    word TEXT NOT NULL,
+    sentence TEXT NOT NULL,
+    reading TEXT NOT NULL,
+    meaning TEXT NOT NULL,
+    added REAL NOT NULL,
+    PRIMARY KEY (lang, word, sentence)
+);
+CREATE TABLE IF NOT EXISTS practice_days (
+    day TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    at REAL NOT NULL
+);
 """
 
 PRACTICE_TABLES = ("japanese_words", "japanese_tries", "japanese_cards", "japanese_grammar", "japanese_said")
@@ -348,3 +362,44 @@ def coach_aids_add(aids, now):
     with db.write() as conn:
         conn.executemany("INSERT OR IGNORE INTO coach_aids (word, aid, added) VALUES (?, ?, ?)",
                           [(word, json.dumps(aid, ensure_ascii=False), now) for word, aid in aids.items()])
+
+
+def coach_examples(lang="ja"):
+    """The example sentences that were written for his other words and passed their check, {word: [{sentence, reading, meaning}]}."""
+    out = {}
+    with db.read() as conn:
+        for row in conn.execute("SELECT word, sentence, reading, meaning FROM coach_examples WHERE lang = ? ORDER BY added, rowid", (lang,)):
+            out.setdefault(row["word"], []).append({key: row[key] for key in ("sentence", "reading", "meaning")})
+    return out
+
+
+def coach_examples_add(rows, now, lang="ja"):
+    with db.write() as conn:
+        conn.executemany("INSERT OR IGNORE INTO coach_examples (lang, word, sentence, reading, meaning, added) VALUES (?, ?, ?, ?, ?, ?)",
+                          [(lang, row["word"], row["sentence"], row["reading"], row["meaning"], now) for row in rows])
+
+
+def practice_day(day):
+    """{day, source, at} of a day he practised, or None."""
+    with db.read() as conn:
+        row = conn.execute("SELECT * FROM practice_days WHERE day = ?", (day,)).fetchone()
+    return dict(row) if row else None
+
+
+def practice_day_add(day, source, now):
+    """Ticks a day, once. True when it was still open."""
+    with db.write() as conn:
+        return conn.execute("INSERT OR IGNORE INTO practice_days (day, source, at) VALUES (?, ?, ?)", (day, source, now)).rowcount > 0
+
+
+def practice_days(limit):
+    """The last days he practised, oldest first."""
+    with db.read() as conn:
+        return [dict(row) for row in conn.execute("SELECT * FROM (SELECT * FROM practice_days ORDER BY day DESC LIMIT ?) ORDER BY day", (limit,))]
+
+
+def coach_ended_since(since, until):
+    """The sessions that ended in a stretch of time, oldest first, as coach_sessions() gives them."""
+    with db.read() as conn:
+        rows = conn.execute("SELECT * FROM coach_sessions WHERE ended >= ? AND ended <= ? ORDER BY ended", (since, until)).fetchall()
+    return [dict(row, state=json.loads(row["state"])) for row in rows]

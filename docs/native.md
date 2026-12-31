@@ -13,7 +13,7 @@ everything it does.
 | Overview | The first ask with its answers, then today's food against today's burn, the week's training, the words, reminders and work. |
 | Meals | What was eaten against what was burned, for the day and the last seven. The hub's fixed calorie goal is never shown or used. A day without food is empty, not zero, and a day with a part of its food or burn is faint and gets no verdict. Under it the day's clock, each meal as a bar of its macros, the nutrients to reach and the ones to stay under, and the pace. Log by words, photo, barcode or label. Words that are no food go to the talk as a message to Milim. |
 | Workout | The body coloured by the sets of the last seven days, today's plan, sets a week, and the best set over time. Each set is logged with its own reps. A tap on a muscle group narrows every graph to it. |
-| Japanese | Practice by voice or typing with the pitch drawn, and his words by colour. |
+| Japanese | Practice by voice or typing with the pitch drawn, and his words by colour. A word he meets for the first time is taught under the next question: its reading, meaning, pitch, what to remember it by and two examples. Any other answered word shows one, the rest of either stand behind a tap, and a word's card has them all. Each can be played, and played slower. |
 | Welcome | First launch, and again from Settings. |
 
 What `app/` has and this does not yet: Voice, the assistant role and wake words, the floating face,
@@ -44,6 +44,13 @@ Look for a part in Material 3 before drawing one. Colours come from the phone's 
 
 A page is written once. `RoomPage` puts its two columns beside or under each other by width, and `Shell`
 slides the talk and the page to their halves when the phone bends, so nothing crosses the hinge.
+
+## Practice text
+
+`japanese/Painted.kt` draws every Japanese text of practice: the hub's `paint` (docs/api.md) gives the readings
+and the colour of each word, and the app works out neither. A text without paint is drawn plain, as an older hub sends it. Whatever
+the hub leaves empty while a question is open stays off the screen.
+A clip of a word or an example goes through `Voice.clip`, the same player as the pitch recordings.
 
 ## Build, test, look
 

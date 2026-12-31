@@ -3,7 +3,7 @@
 from ...part import Passage
 
 CHARTER = (
-    Passage("at-once", """  When he says so, japanese_coach turns his practice on or off. With no [japanese] note in the bracket your reply has no Japanese, unless he asks for it.""", order=40),
+    Passage("at-once", """  On his word japanese_coach turns his practice on or off; status tells if today's is done. With no [japanese] note your reply has no Japanese unless asked.""", order=40),
 )
 
 JAPANESE = """# His Japanese

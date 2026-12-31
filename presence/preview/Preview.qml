@@ -85,7 +85,7 @@ Window {
     Coach {
         id: coach
 
-        hubUrl: win.hub
+        hubUrl: win.hub ? win.hub + (win.s.coach ?? "") : ""
         hubToken: "preview-token"
     }
 
@@ -255,6 +255,8 @@ Window {
         "card-ruby-practice": win.practising("diablo", win.heardLine({ question: "The forecast comes on before you leave the house. 明日は雨です。 What does that tell you, in English?" }), win.answered.right),
         "card-ruby-practice-new": win.practising("diablo", { id: "q0", question: "A neighbour points at the garden and says 犬. What is it, in English?", ask: "犬", say: "", colour: "new", word: "",
             pitch: [{ moras: [["い", 0], ["ぬ", 1]], drop: true }], right: 0, missed: 0, last: null }, null),
+        "card-ruby-practice-taught": Object.assign(win.practising("diablo", win.draughtLine, win.answered.fresh), { coach: "/new", screen: [760, 1000] }),
+        "card-ruby-practice-examples": Object.assign(win.practising("milim", win.draughtLine, Object.assign({}, win.answered.wrong, { id: "k1" })), { coach: "/met", screen: [760, 1000] }),
         "card-ruby-practice-talking": Object.assign(win.practising("diablo", win.heardLine({}), win.answered.right),
             { spoken: { id: "c9", section: "practice", state: "live", text: "I think 明日 is tomorrow, and 雨 is" } }),
         "card-ruby-practice-unheard": win.practising("milim", win.heardLine({ last: { id: "q2", client_id: "c8", text: "It will brain tomorrow", understood: "It will rain tomorrow", verdict: "unclear", mark: "unheard" } }), win.answered.right),
@@ -400,6 +402,8 @@ Window {
         return ["right", "right", "missed", "right", "help", "right", "right", "right", "missed", "right", "right", "help", "right", "right"].slice(0, n);
     }
     readonly property var japanese: ({ code: "ja", name: "Japanese", pitch_standard: "Tokyo", reading_aid: "furigana" })
+    readonly property var draughtLine: ({ id: "q2", question: "You feel a draught. 窓を閉めてください。 What are you asking for?", ask: "窓を閉めてください", parts: ["窓を", "閉めて", "ください"],
+        say: "", colour: "yellow", word: "窓", right: 11, missed: 2, last: null, pitch: null })
     function heardLine(more: var): var {
         return Object.assign({ id: "q2", question: "明日は雨です。 What does that tell you, in English?", ask: "明日は雨です", parts: ["明日は", "雨です"], say: "", colour: "yellow", word: "雨", right: 11, missed: 2, last: null,
             pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }] }, more);
@@ -412,6 +416,7 @@ Window {
         sentence: {"kind": "early", "colour": "yellow", "phrases": [{"moras": [["きょ", 1], ["う", 0], ["と", 0], ["は", 0]], "drop": false, "his": [[[0.25, 0.9], [0.75, 1.02]], [[0.25, -0.05], [0.75, 0.04]], [[0.25, 0.05], [0.75, -0.17]], [[0.25, -0.19], [0.75, 0.13]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}, {"moras": [["あ", 0], ["し", 1], ["た", 1]], "drop": false, "his": [[[0.25, -0.1], [0.75, -0.11]], [[0.3, 0.35], [0.7, 0.15]], [[0.3, 0.05], [0.7, -0.05]]], "held": [0.14, 0.14, 0.14], "off": [1, 2]}, {"moras": [["あ", 1], ["め", 0], ["が", 0]], "drop": false, "his": [[[0.25, 1.06], [0.75, 0.86]], [[0.25, 0.05], [0.75, 0.15]], [[0.25, 0.01], [0.75, 0.1]]], "held": [0.14, 0.14, 0.14], "off": []}, {"moras": [["ふ", 0], ["り", 1], ["ま", 1], ["す", 0]], "drop": false, "his": [[[0.25, 0.07], [0.75, -0.17]], [[0.25, 1.1], [0.75, 1.04]], [[0.25, 0.92], [0.75, 0.81]], [[0.25, 0.15], [0.75, -0.01]]], "held": [0.14, 0.14, 0.14, 0.14], "off": []}]}
     })
     readonly property var answered: ({
+        fresh: { id: "n1", line: "犬", reading: "いぬ", meaning: "dog", right: false, mark: "wrong", said: "A cat?", understood: "", colour: "red", before: "new", pitch: [{ moras: [["い", 0], ["ぬ", 1]], drop: true }], word: null, small: [] },
         right: { id: "q1", line: "天気", reading: "てんき", meaning: "weather", right: true, mark: "right", said: "The weather.", understood: "", colour: "green", before: "yellow", pitch: null, word: null, small: [] },
         wrong: { id: "q1", line: "明日は雨です", reading: "あしたはあめです", meaning: "it will rain tomorrow", right: false, mark: "wrong", said: "Ashita wa yuki desu", understood: "明日は雪です", colour: "red", before: "yellow",
             word: { word: "雨", reading: "あめ", meaning: "rain" }, small: [{ word: "は", does: "what you are talking about" }],

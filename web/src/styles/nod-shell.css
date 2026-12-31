@@ -1766,6 +1766,59 @@ h3 {
   color: var(--nod-good);
 }
 
+.word-card {
+  display: grid;
+  gap: 14px;
+}
+
+.word-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.word-head {
+  font-size: 34px;
+}
+
+.word-example {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 18px;
+}
+
+.word-example .muted-text {
+  font-size: 14px;
+}
+
+.word-card rt {
+  font-size: 0.55em;
+}
+
+.clips {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.learned-green {
+  color: var(--nod-good);
+}
+
+.learned-yellow {
+  color: var(--nod-warn);
+}
+
+.learned-red {
+  color: var(--nod-fail);
+}
+
+.learned-new {
+  color: var(--nod-dim);
+}
+
 .tone-key {
   display: flex;
   flex-wrap: wrap;

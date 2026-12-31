@@ -79,7 +79,7 @@ import time
 import uuid
 
 from ... import answers, cues, db, events, furigana, hearing, heardas, jev, loops, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
-from . import accent_lesson, asking, coach, green, practice_lines as lines, practice_settings, practice_words, teaching, tutor
+from . import accent_lesson, aloud, asking, coach, green, lesson, paint, practice_lines as lines, practice_settings, practice_words, teaching, tutor
 from . import confirmwords, pitch
 from . import language as languages
 from ...lang import ja
@@ -636,8 +636,14 @@ def _plan(state, now, rng):
     following = choose(ahead, now, rng)
     kept = state["item"]["target"] in state["told"] and state["item"]["kind"] != answers.SAY_AFTER and not _told_lately(state, state["item"]["target"], now)
     right = accent_lesson.line("heard", ahead["phrases"], rng) if state["item"].get("tone") else _praise(state, ahead["phrases"], rng, kept)
-    state["plan"] = {"right": right, "kept": kept, "item": following, "question": _question(following, ahead, rng), "id": uuid.uuid4().hex[:12], "again": ahead["again"],
+    taught = lesson.made(state["item"], ahead["phrases"], [following], rng) if _meets(state) else None
+    state["plan"] = {"right": right, "kept": kept, "lesson": taught, "item": following, "question": _question(following, ahead, rng), "id": uuid.uuid4().hex[:12], "again": ahead["again"],
                      "phrases": ahead["phrases"], "since_new": ahead["since_new"], "pool": ahead["pool"]}
+
+
+def _meets(state):
+    """Whether the open question is his first meeting with its word, which is taught once a session."""
+    return lesson.first(state["item"]) and state["item"]["target"] not in state.get("taught", ())
 
 
 def _asked(state, word, question):
@@ -854,10 +860,16 @@ def public(state, now=None):
     return {
         "id": item["id"], "kind": item["kind"], "line": item["line"], "reading": item["reading"], "accept": item["accept"],
         "meaning": item["meaning"], "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "if_known": bool(item.get("if_known")), "right": state["right"], "missed": state["missed"], "question": state["question"], "persona": state["persona"], "status": state["status"],
-        "last": state.get("last"), "ahead": [state["plan"]["right"], state["plan"]["question"]] if state.get("plan") else [],
+        "last": state.get("last"), "ahead": _words_ahead(state) if state.get("plan") else [],
         "filler": lines.FILLER[state["persona"]][state["count"] % len(lines.FILLER[state["persona"]])],
         "session_type": state.get("session_type", coach.LEARNING), "tone": _tone(state), "hear": hears(item),
     }
+
+
+def _words_ahead(state):
+    """What is said after a plain right answer: the words for it, the lesson of a word he meets here, and the next question."""
+    plan = state["plan"]
+    return [plan["right"], *(lesson.said(plan["lesson"], True) if plan.get("lesson") else ()), plan["question"]]
 
 
 def hears(item):
@@ -1052,8 +1064,9 @@ def summary(state, rng=random):
     return " ".join(said) or (f"{score(state)}." if score(state) else "")
 
 
-def stop(now=None, rng=random, say=True, source="fleet", client_id=None):
-    """Ends the session, turns the switch off, and leaves one line in the main conversation."""
+def stop(now=None, rng=random, say=True, source="fleet", client_id=None, left_open=False):
+    """Ends the session, turns the switch off, and leaves one line in the main conversation. left_open says he walked away from
+    it (daily.finished)."""
     now = _now(now)
     with _lock:
         session, state = _open()
@@ -1064,7 +1077,7 @@ def stop(now=None, rng=random, say=True, source="fleet", client_id=None):
         told = summary(state, rng)
         said = [lines.vary(lines.END, [], rng, persona=state["persona"], summary=told) if told
                 else lines.vary(lines.STOPPED, [], rng, persona=state["persona"])] if say else []
-        state["status"] = "ended"
+        state.update(status="ended", left_open=left_open)
         result = _result(state, said, answers.STOP)
         if said:
             store.coach_add_line(session, "assistant", said[0], {"persona": state["persona"], "result": result}, now, client_id)
@@ -1533,7 +1546,7 @@ async def ahead(item_id):
     _, state = await asyncio.to_thread(_open)
     if state is None or state["item"]["id"] != item_id or not state.get("plan"):
         return []
-    return [state["plan"]["right"], state["plan"]["question"]]
+    return _words_ahead(state)
 
 
 def _steers(item, say):
@@ -1572,9 +1585,9 @@ def _missed_once(state, aside, now, rng):
 
 def _taught(state, rng):
     """The word he missed once its meaning is out: something to remember it by, and a sentence with it that
-    does not hold the word asked next."""
+    does not hold the word asked next. A word he meets here gets its lesson instead (_teach())."""
     item = state["item"]
-    if not item["target"]:
+    if not item["target"] or _meets(state):
         return []
     aid = teaching.of(item["target"])
     following = state["plan"]["item"]
@@ -1676,7 +1689,7 @@ def _void(state, now, rng, say=""):
     touched = item["tries"] or item.get("rounds") or item.get("tried")
     if not touched and before.get("missed"):
         _taken_back(state, before)
-        state["gone"] = None
+        state.update(gone=None, scored=[state["right"], state["missed"]])
         if state.get("results"):
             state["results"][-1] = "help"
         return [said, _again(state, rng)]
@@ -2043,6 +2056,9 @@ def _tutor_says(state, found, text, readings, now, rng):
         found["say"], went = asking.true_examples(found["say"], lambda part: tutor.holds(part, item), sounds="" if item.get("whole") else item["reading"][:1])
         if went and not (moving or last):
             found["say"] = f"{found['say']} {_hint(item, state, rng)}".strip()
+    if missed and verdict == "wrong" and item["kind"] == answers.MEAN and _meets(state):
+        moving, found["next"], found["ask"] = True, False, ""
+        found["say"] = _line(lines.NOT_QUITE, item, state, rng, line=item["answer"] or item["line"])
     moving = moving or not found.get("part") and (item.get("talks", 0) >= TALKS if verdict == "explain" and not gave_up else last)
     told = _tells(found["say"] if moving else f"{found['say']} {found['ask']}", item)
     if missed and not item["tries"]:
@@ -2153,6 +2169,8 @@ async def _take(text, source="voice", client_id=None, now=None, rng=random, ask=
         verdict = answers.UNSURE
     if not item.get("tone") and verdict not in (answers.RIGHT, answers.STOP) and answers.faults(fixed) and not an_order(bare, item):
         return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, VOID, "", stamp, rng)
+    if (state.get("lesson") or {}).get("for") == item["id"] and answers.slower(fixed):
+        return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, "", "", stamp, rng, False, lambda now_open: _slower(now_open, stamp, rng))
     if item.get("tone") and verdict != answers.STOP:
         if called or an_order(bare, item) or verdict == answers.UNSURE and not answers.SCRIPT.search(bare) and answers.about(bare):
             return None
@@ -2287,6 +2305,7 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
         if current != session or state["item"]["id"] != item_id:
             return _stale(state)
         item, meant = _fitted(state), ""
+        meets, plan = _meets(state), state.get("plan") or {}
         if not talk:
             item["readings"] = list(readings) or [text]
             item["same"] = _as_good(item, item["readings"]) if verdict == answers.RIGHT else []
@@ -2296,14 +2315,36 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
             verdict, said, meant = talk(state)
         else:
             said = settle(state, verdict, now, rng, aside, used=verdict == answers.RIGHT and _in_his_line(item, [text]))
+        moved = state["item"]["id"] != item_id or state["status"] == "ended"
+        if meets and moved and not item.get("void") and not item.get("same") and said:
+            _teach(state, item, plan, verdict, said, rng)
         if passed:
             said = []
         state["last"] = dict(_last(text, meant, verdict), id=item["id"], client_id=client_id or "")
         result = dict(_result(state, said, verdict), **({"passed": True} if passed else {}))
-        if state["item"]["id"] != item_id or state["status"] == "ended":
-            state["was"] = result["was"] = _was(item, state["last"])
+        if moved:
+            state["was"] = result["was"] = _was(item, state["last"], state, meets)
         _keep(session, state, said, verdict, now, text, source, client_id, result, meant)
         return result
+
+
+def _teach(state, item, plan, verdict, said, rng):
+    """Puts the lesson of a word he has just met before what comes next, and keeps its sentence for when he wants it slower."""
+    ended = state["status"] == "ended"
+    asked = [] if ended else [state["item"], state["plan"]["item"]] if state["item"].get("tone") else [state["item"]]
+    taught = plan.get("lesson")
+    if not taught or not lesson.hides(taught["sentence"], asked):
+        taught = lesson.made(item, state["phrases"], asked, rng)
+    said[-1:-1] = lesson.said(taught, verdict == answers.RIGHT)
+    state["taught"] = [*state.get("taught", []), item["target"]]
+    state["told"][item["target"]] = state["asked_at"]
+    state["lesson"] = {"for": state["item"]["id"], "sentence": taught["sentence"]}
+
+
+def _slower(state, now, rng):
+    """The sentence of the lesson he has just had once more, a word at a time, and the open question after it."""
+    state.update(status=ASKING, silences=0, asked_at=now)
+    return answers.REPEAT, [lines.vary(lines.SLOWER, state["phrases"], rng, sentence=lesson.slowly(state["lesson"]["sentence"])), state["question"]], ""
 
 
 def _last(text, meant, verdict):
@@ -2314,13 +2355,42 @@ def _last(text, meant, verdict):
     return {"text": text, "understood": meant if other else "", "verdict": verdict, "mark": MARKS.get(verdict, "")}
 
 
-def _was(item, last):
+def _asked_now(state):
+    """The questions no example may answer: the open one, and the one that waits behind a word he is to say again."""
+    if not state or state["status"] == "ended" or not state.get("item"):
+        return []
+    return [state["item"], (state.get("plan") or {}).get("item")] if state["item"].get("tone") else [state["item"]]
+
+
+def _palette(state):
+    """The colours of the words on the screen now, but for the open one where its name would answer the question."""
+    item = state["item"] if state and state["status"] != "ended" else None
+    return paint.Palette(item["target"] or item["line"] if item and item.get("colour") and not shown_colour(item) else "")
+
+
+def _card(item, last, state, meets, palette):
+    """What a screen teaches of the word he is done with: how it is read and said, what to remember it by when he did not
+    know it, and sentences with it. None for a line about no word."""
+    if not item.get("target"):
+        return None
+    word, right = lesson.word_of(item), last["verdict"] == answers.RIGHT
+    aid = teaching.of(word["word"])
+    tip = aid["tip"] if aid and not right else ""
+    return {"word": word["word"], "reading": word["reading"], "meaning": word["meaning"], "colour": item.get("colour", ""), "new": meets,
+            "pitch": pitch.of(word["word"], word["reading"] or word["word"]), "paint": palette.paint(word["word"], word["reading"]),
+            "audio": aloud.link(word["word"]), "slow": aloud.link(word["word"], True), "tip": tip, "tip_paint": palette.paint(tip),
+            "examples": lesson.examples(word["word"], _asked_now(state), palette)}
+
+
+def _was(item, last, state=None, meets=False):
     """The line he is done with, for a screen: all of it now that nothing is given away, with the word it was for and
-    the small words he is still learning."""
+    the small words he is still learning. card is what is taught of its word (_card())."""
+    palette = _palette(state)
     line, target = item["answer"] or item["line"], item["target"] if item["target"] != item["line"] else ""
     word = next((word for word in item.get("words") or () if word["word"] == target), None)
-    return {"id": item["id"], "line": line, "reading": "" if item["answer"] else item["reading"], "meaning": item["meaning"],
-            "right": last["verdict"] == answers.RIGHT, "verdict": last["verdict"], "mark": last["mark"], "said": last["text"], "understood": last["understood"],
+    reading = "" if item["answer"] else item["reading"]
+    return {"id": item["id"], "line": line, "reading": reading, "meaning": item["meaning"], "paint": palette.paint(line, reading),
+            "card": _card(item, last, state, meets, palette), "right": last["verdict"] == answers.RIGHT, "verdict": last["verdict"], "mark": last["mark"], "said": last["text"], "understood": last["understood"], "understood_paint": palette.paint(last["understood"]),
             "colour": item.get("colour", ""), "before": item.get("before", ""), "word": {key: word[key] for key in ("word", "reading", "meaning")} if word else None, "small": grammar.learning(line),
             "pitch": pitch.of(item["line"], item["reading"]) if item["kind"] == answers.SAY else None}
 
@@ -2359,15 +2429,16 @@ def view():
         return {"on": coach.coaching(), "session": None, "last": _past(past[0]) if past else None, "language": language}
     item = state["item"]
     hidden = item["kind"] == answers.SAY
-    tone = _tone(state)
+    tone, palette = _tone(state), _palette(state)
     shown = {"id": item["id"], "kind": item["kind"], "question": state["question"], "asked_at": state["asked_at"],
              "line": "" if hidden else item["line"], "reading": "" if hidden else item["reading"],
+             "paint": None if hidden else palette.paint(item["line"], item["reading"]), "asked": palette.paint(state["question"]),
              "meaning": item["meaning"] if hidden else "", "colour": shown_colour(item), "word": _word(item), "pitch": _pitch(item), "tone": tone, "hear": hears(item)}
     return {"on": True, "last": None, "language": language, "session": {
         "id": session, "persona": state["persona"], "status": state["status"], "started": state["started"],
         "right": state["right"], "missed": state["missed"], "item": shown, "was": state.get("was"), "last": state.get("last"),
         "session_type": state.get("session_type", coach.LEARNING), "size": state.get("size"), "results": list(state.get("results", [])), "tone": tone,
-        "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": text,
+        "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": text, "paint": palette.paint(text),
                    "verdict": (row["meta"] or {}).get("verdict", ""), "understood": _last(row["text"], (row["meta"] or {}).get("heard", ""), "")["understood"], "client_id": row["client_id"],
                    "persona": "" if row["role"] == "user" else (row["meta"] or {}).get("persona", "")} for row, text in _told(store.coach_lines(session, 60), item)],
     }}
@@ -2535,7 +2606,7 @@ def tidy(now=None):
         return False
     away = now - state["asked_at"]
     if not coach.coaching() or away > PAUSE_END_S:
-        stop(now, say=False)
+        stop(now, say=False, left_open=coach.coaching())
         return True
     return False
 
@@ -2582,6 +2653,14 @@ async def fill_aids(ask=None, now=None):
     return await teaching.fill(ask or _model("teacher", teaching.WRITER).ask, held, (state or {}).get("pool", []), _now(now))
 
 
+async def fill_examples(ask=None, check=None, now=None):
+    """Has more sentences written for the cards of his other words, and read by a second reader before one is shown."""
+    held = await asyncio.to_thread(coach.cards)
+    _, state = await asyncio.to_thread(_open)
+    return await teaching.fill_examples(ask or _model("examples", teaching.MORE_WRITER).ask, check or _model("checker", teaching.CHECKER).ask,
+                                        held, (state or {}).get("pool", []), _now(now))
+
+
 async def fill(ask=None, now=None):
     """Has Opus write more lines when few new ones are left within his reach."""
     held = await asyncio.to_thread(coach.cards)
@@ -2605,7 +2684,7 @@ def fill_soon():
         return
     if _filling["task"] is None or _filling["task"].done():
         async def job():
-            for write, what in ((fill, "practice lines"), (fill_aids, "sentences and memory aids")):
+            for write, what in ((fill, "practice lines"), (fill_aids, "sentences and memory aids"), (fill_examples, "checked examples")):
                 try:
                     await write()
                 except Exception as error:

@@ -56,8 +56,11 @@ GET /v1/chats/{chat_id}/entries chat_entries require_token
 GET /v1/claude/auth claude_auth require_token
 GET /v1/coach coach_view require_token
 GET /v1/coach/ahead coach_ahead require_token
+GET /v1/coach/days coach_days require_token
+GET /v1/coach/examples coach_examples require_token
 GET /v1/coach/model/{key} coach_model require_token
 GET /v1/coach/said coach_said require_token
+GET /v1/coach/say coach_say require_token
 GET /v1/coach/settings coach_settings require_token
 GET /v1/coach/take/{key} coach_take require_token
 GET /v1/coach/words coach_words require_token

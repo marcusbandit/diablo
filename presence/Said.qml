@@ -10,6 +10,7 @@ Item {
     property var readings: null
     property string text: ""
     property string understood: ""
+    property var paint: null        // what it was understood as, as the hub draws it
     property string mark: ""        // right, corrected, wrong, unheard, open, or "" while nothing is known of it
     property bool growing: false
     property bool marked: true
@@ -78,6 +79,8 @@ Item {
             visible: said.understood !== ""
             text: said.understood
             readings: said.readings
+            paint: said.paint
+            style: said.style
             color: said.style.strong
             family: said.style.family
             size: said.style.body

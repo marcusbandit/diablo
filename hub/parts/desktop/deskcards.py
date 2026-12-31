@@ -34,13 +34,13 @@ def plain(text):
 
 
 def goes(question):
-    """Which answers to a card of his desk settle it with no line in the chat: all of them on the creatine and on a look at
+    """Which answers to a card of his desk settle it with no line in the chat: all of them on the creatine, on practice and on a look at
     a thread, letting go on held work, the no to an offer or a meal."""
     action = question.get("action") or {}
     if action.get("kind") != KIND:
         return None
     checkin, every = action.get("checkin"), list(range(len(question.get("options") or [])))
-    if checkin in ("creatine", "t3_look"):
+    if checkin in ("creatine", "practice", "t3_look"):
         return {"quiet": every}
     if checkin == "t3_held":
         return {"quiet": questions.let_go(question)}

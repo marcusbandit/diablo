@@ -27,7 +27,7 @@ T0 = time.time()
 CFG = {"meal": True, "github": True, "github_builds": True, "t3": True, "creatine": True, "meal_usual": "19:00", "meal_grace_min": 60,
        "meal_gap_h": 12, "meal_long_h": 16, "meal_wake": "12:00", "meal_wake_h": 4, "meal_settle_h": 2, "meal_rest_h": 3,
        "meal_two_by": "13:00", "meal_second_h": 6, "meal_again_min": 120, "meal_daily_cap": 3, "github_poll_min": 5, "active_min": 5, "night": "23:00-09:00", "creatine_buffer_min": 4,
-       "creatine_remind_min": 30}
+       "creatine_remind_min": 30, "practice": True}
 
 
 def ctx(**extra):
@@ -273,6 +273,7 @@ class LoopBase(unittest.TestCase):
             self.addCleanup(patch.stop)
         settings.set_setting("checkins.github", "off")
         settings.set_setting("checkins.creatine", "off")
+        settings.set_setting("checkins.practice", "off")
         settings.set_setting("proactive.night", "off")
         settings.set_setting("checkins.meal_gap_h", "4")
         if self.USUAL_IS_NOW:
@@ -623,9 +624,9 @@ class ServerCase(LoopBase):
 
     def test_switches_round_trip(self):
         view = self.client.get("/v1/proactive", headers=HEADERS).json()
-        self.assertEqual(view["checkins"], {"meal": True, "github": False, "github_builds": False, "t3": True, "creatine": False})
+        self.assertEqual(view["checkins"], {"meal": True, "github": False, "github_builds": False, "t3": True, "creatine": False, "practice": False})
         changed = self.client.post("/v1/proactive", headers=HEADERS, json={"checkins": {"t3": False, "github": True}}).json()
-        self.assertEqual(changed["checkins"], {"meal": True, "github": True, "github_builds": False, "t3": False, "creatine": False})
+        self.assertEqual(changed["checkins"], {"meal": True, "github": True, "github_builds": False, "t3": False, "creatine": False, "practice": False})
         self.assertEqual(settings.get("checkins.t3"), "off")
 
     def test_the_meal_card_sees_the_spoken_ask(self):

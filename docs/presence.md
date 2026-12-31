@@ -697,6 +697,16 @@ and sends them as `parts`. With readings over it the laid out text holds each wo
 from breaking inside it (`joined`). Its pitch accent stands beside it as a staircase of kana, or below when it does
 not fit (presence/PitchSteps.qml), and since the staircase spells the reading the line then has no furigana.
 
+Every Japanese word on the card wears the colour he has it in, kanji, furigana and ending alike: grey for one he was
+never asked, then red, yellow and green. The hub paints each text (`hub/parts/practice/paint.py`, `paint` and `asked` of
+the item, `paint`, `understood_paint` and `card` of `was`) and says nothing where a colour would answer the question. `Ruby.qml`
+takes such a drawing as `paint`, and `practice.js` (`painted`) uses it only on the very text it was made of.
+
+The line he answered last is followed by what its word teaches (presence/WordLesson.qml, `was.card`): the word with its
+meaning when the line held more than it, what to remember it by when he missed it, and its checked examples, two for a word he
+met for the first time and one otherwise, the rest on a click on their count. The word and each example play at two
+speeds (presence/Clips.qml, `GET /v1/coach/say`). `card-ruby-practice-taught` and `card-ruby-practice-examples` draw both.
+
 Under it come his words (presence/Said.qml): live while he talks, kept to their last two lines so the card does not
 swell, then whole as they were heard, with what they were understood as when that is something else and how it went.
 They stay there through the thinking and the reply, until he says the next thing. Under a rule stands the line he

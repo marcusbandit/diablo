@@ -5,14 +5,19 @@ its meaning, and a sentence whenever he asks for one. Both are ready before they
 for a model: those of the everyday words ship with the hub (hub/parts/practice/practice_aids.py), Opus writes those of any
 other word in the background (fill()), and until it has, a sentence is put together here. A sentence always
 holds the word as it is written, so he hears it in use.
+
+A word's card and the screens of practice show more than one sentence (examples()), and only sentences that were
+checked: those of the everyday words ship with the hub (hub/parts/practice/practice_examples.py), and for any other word
+Opus writes MORE_ASK, the furigana of each must be what it says it reads as, and a second reader that did not write them
+lets each one through or not (fill_examples()).
 """
 
 import asyncio
 import json
 import re
 
-from ... import answers
-from . import coach, practice_aids, practice_scenes
+from ... import answers, furigana
+from . import coach, practice_aids, practice_examples, practice_scenes
 from . import store
 
 ASK = 12
@@ -34,7 +39,23 @@ WRITER = (
     "says about the word is true. Plain, calm words. No exclamation marks, no dashes, no quotes, no brackets."
 )
 WRITTEN = re.compile(r"\b(?:kanji|radicals?|characters?|strokes?|written)\b", re.I)
+MORE_ASK = 5
+EXAMPLES_KEPT = 4
+MORE_WRITER = (
+    "You write example sentences for the word cards of a beginner in Japanese. You get a JSON list of words with their reading and meaning and reply with a JSON list and nothing "
+    "else, four entries for each word: {\"word\": as given, \"sentence\": a natural Japanese sentence that a native would really say, true to the meaning given, that holds "
+    "the word exactly as given, not conjugated, at most 18 characters, with only very common words besides it, no question mark and no full stop, \"reading\": the whole sentence in "
+    "hiragana with katakana words as they are, \"translation\": the whole sentence in English, at most 9 words, no full stop}. The four of a word differ in situation and in "
+    "grammar: a question, a negative, a past or a request where it fits. No names of people or places, no digits, no Latin letters, no dashes."
+)
+CHECKER = (
+    "You are a strict native Japanese proofreader. You get a JSON list of example sentences for a beginner's word cards, each {\"id\", \"word\", \"word_meaning\", \"sentence\", "
+    "\"reading\", \"translation\"}, written by somebody else. An entry is good only when all of this holds: the sentence is grammatical and something a native would say, the word is used "
+    "in the meaning given, the reading is right for every kanji in it, and the translation says what the sentence says. When you doubt any of it, it is not good. "
+    "Reply with a JSON list of the ids of the good ones and nothing else, [] when there are none."
+)
 _asked = set()
+_asked_more = set()
 
 
 def of(word):
@@ -50,7 +71,91 @@ def sentences(word, meaning="", line="", without=""):
     found += [(item["line"], item["meaning"]) for item in coach.bank()
               if word in item["line"] and item["line"] not in (word, line) and any(part["word"] == word for part in item["words"])]
     found = [one for one in dict.fromkeys(found) if not without or without in word or without not in one[0]]
-    return found or [(f"先生は{word}と言いました", f"the teacher said {meaning}")]
+    return found or [plain_sentence(word, meaning)]
+
+
+def plain_sentence(word, meaning):
+    """A sentence any word fits in."""
+    return f"先生は{word}と言いました", f"the teacher said {meaning}"
+
+
+def _shipped(word):
+    aid = practice_aids.AIDS.get(word)
+    if not aid:
+        return []
+    first = {"sentence": aid["sentence"], "reading": furigana.in_kana(aid["sentence"]), "meaning": aid["meaning"]}
+    return [first, *practice_examples.EXAMPLES.get(word, ())]
+
+
+def examples(word):
+    """The checked sentences of a word, [{sentence, reading, meaning}], the shipped ones first, or []."""
+    return _shipped(word) or store.coach_examples(coach.language()).get(word, [])[:EXAMPLES_KEPT]
+
+
+def is_example(sentence):
+    """Whether a sentence is one of those he may be shown."""
+    return sentence in _SENTENCES or any(sentence == one["sentence"] for rows in store.coach_examples(coach.language()).values() for one in rows)
+
+
+_SENTENCES = {row[1] for row in (*practice_aids.ROWS, *practice_examples.ROWS)}
+
+
+def checked(raw, words):
+    """The sentences in what Opus wrote that hold what can be checked here, [{word, sentence, reading, meaning}]: each has its word
+    in it, is short and plain, and is read by the furigana he will see just as it says itself. words is {word: meaning}."""
+    try:
+        rows = json.loads(raw[raw.index("["):raw.rindex("]") + 1])
+    except (ValueError, TypeError):
+        return []
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        word, sentence, reading, meaning = (_plain(row.get(key)).rstrip("。.") for key in ("word", "sentence", "reading", "translation"))
+        if (word in words and word in sentence and sentence != word and len(sentence) <= SENTENCE_CHARS and JAPANESE.fullmatch(sentence)
+                and 0 < len(meaning.split()) <= MEANING_WORDS and not JAPANESE.search(meaning)
+                and furigana.hiragana(furigana.in_kana(sentence)) == furigana.hiragana(reading) and not any(one["sentence"] == sentence for one in out)):
+            out.append({"word": word, "sentence": sentence, "reading": furigana.hiragana(reading), "meaning": meaning})
+    return out
+
+
+def let_through(raw, rows):
+    """The sentences the second reader found good."""
+    try:
+        good = json.loads(raw[raw.index("["):raw.rindex("]") + 1])
+    except (ValueError, TypeError):
+        return []
+    good = {one for one in good if isinstance(one, int) and not isinstance(one, bool)} if isinstance(good, list) else set()
+    return [row for at, row in enumerate(rows) if at in good]
+
+
+async def fill_examples(ask, check, held, first, now):
+    """Has sentences written and checked for words that have none: those of first, then every word he has met. Returns how many
+    passed. A word is asked for once in the life of the hub, so one that never passes is no lasting cost."""
+    def wanted():
+        have = store.coach_examples(coach.language())
+        met = {word: card for side in held.values() for word, card in side.items()}
+        names = [word for word in dict.fromkeys([*first, *met]) if word in met and word not in practice_aids.AIDS and word not in have and word not in _asked_more]
+        return [{"word": word, "reading": met[word]["reading"], "meaning": met[word]["meaning"]} for word in names[:MORE_ASK]]
+
+    words = await asyncio.to_thread(wanted) if furigana.available() else []
+    if not words:
+        return 0
+    _asked_more.update(row["word"] for row in words)
+    try:
+        raw = await asyncio.wait_for(ask(json.dumps(words, ensure_ascii=False)), 120)
+        meanings = {row["word"]: row["meaning"] for row in words}
+        rows = await asyncio.to_thread(checked, raw, meanings)
+        if not rows:
+            return 0
+        judged = await asyncio.wait_for(check(json.dumps([{"id": at, "word": row["word"], "word_meaning": meanings[row["word"]], "sentence": row["sentence"],
+                                                           "reading": row["reading"], "translation": row["meaning"]} for at, row in enumerate(rows)], ensure_ascii=False)), 120)
+    except Exception:
+        _asked_more.difference_update(row["word"] for row in words)
+        raise
+    good = let_through(judged, rows)
+    await asyncio.to_thread(store.coach_examples_add, good, now, coach.language())
+    return len(good)
 
 
 def scene(item):

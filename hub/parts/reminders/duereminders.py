@@ -863,6 +863,7 @@ class Loop:
         self.recovered = False
         self.looking = {}
         self.creatine_at = 0.0
+        self.practice_at = 0.0
         self.cancelled_at = 0.0
         self.last = {}
         self.reading = threading.Lock()
@@ -920,6 +921,7 @@ class Loop:
             self.recovered = True
         try:
             self.drop_creatine(now)
+            self.drop_practised(now)
         except Exception:
             logger.exception("could not check whether the creatine is taken")
         try:
@@ -1009,6 +1011,19 @@ class Loop:
         for found in found_open:
             close(found, "done", checkins.TAKEN_WHY, now, self.path)
             logger.info("reminder %s settled: %s", found.get("reminder"), checkins.TAKEN_WHY)
+
+    def drop_practised(self, now):
+        """A reminder to practise is done once today's practice has its tick (hub/parts/practice/daily.py)."""
+        daily = parts.other("practice", "daily")
+        found_open = [f for f in open_ones(now, self.path) if daily and daily.asks_for_it(f.get("text"))]
+        if not found_open or all(f.get("state") != "waiting" for f in found_open) and now - self.practice_at < CREATINE_LOOK_S:
+            return
+        self.practice_at = now
+        for found in found_open:
+            why = daily.needless(found["text"], now)
+            if why:
+                close(found, "done", why, now, self.path)
+                logger.info("reminder %s settled: %s", found.get("reminder"), why)
 
     def drop_woken(self, now):
         """A wake-up is over once he has said or typed something AWAKE_S or more after it came due."""
@@ -1169,6 +1184,7 @@ def answer(question, now=None, path=None, again=None):
     elif picked == snooze.DONE:
         line, fields["answer"] = LINES["done"], "done"
         settle_creatine(found["text"], now, float(found.get("at") or now))
+        settle_practice(found["text"], now, float(found.get("at") or now))
     elif picked == snooze.SNOOZE:
         minutes = int(minutes or SNOOZE_DEFAULT_MIN)
         words_then = moments.now_words(found["text"], moment_of(found), now + minutes * 60, ZONE, anew=True)
@@ -1200,6 +1216,16 @@ def settle_creatine(text, now, due):
             logger.exception("could not log the creatine reminder's done")
 
 
+def settle_practice(text, now, due):
+    """Done on a reminder to practise is his word that he did, so it ticks the day it came due."""
+    daily = parts.other("practice", "daily")
+    if daily:
+        try:
+            daily.reminder_done(text, now, due)
+        except Exception:
+            logger.exception("could not tick the practice of the day")
+
+
 def status():
     return _loop.last
 
@@ -1229,6 +1255,11 @@ async def notice(told):
     if creatine(told.text) and not purposed and await asyncio.to_thread(checkins.creatine_done):
         logger.info("a creatine reminder stayed quiet: he took it today")
         return {"skipped": checkins.TAKEN_WHY}
+    daily = parts.other("practice", "daily")
+    practised = await asyncio.to_thread(daily.needless, told.text, time.time()) if daily else ""
+    if practised:
+        logger.info("a reminder to practise stayed quiet: %s", practised)
+        return {"skipped": practised}
     if not ours:
         return None
     if first and (told.home_only or not told.mirror):
