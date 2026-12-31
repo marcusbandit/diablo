@@ -64,13 +64,14 @@ def _keep(path, sound):
 
 
 def _spoken(text, reading):
-    """The sound of a text at its own speed, and whether it may be kept: its pitch was checked, or nothing is known of it."""
+    """The sound of a text at its own speed, and whether it may be kept: its pitch was checked, or nobody can say more of it."""
     accent, contour = parts.other("accent", "accent"), pitch.of(text, reading or text)
     if accent and accent.on() and contour:
         sound = accent.sound(accent.correct(text, contour))
         if sound:
             return sound, True
-    return tts.whole_wav(tts.speak(f"{text}。", language=coach.language(), origin="practice", persona=personas.DIABLO)), not contour
+    final = not contour or bool(accent) and accent.refused(text, contour)
+    return tts.whole_wav(tts.speak(f"{text}。", language=coach.language(), origin="practice", persona=personas.DIABLO)), final
 
 
 def _recorded(text, reading):

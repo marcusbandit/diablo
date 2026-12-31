@@ -35,6 +35,7 @@ CLIP_S = 45.0
 CLIPS = 4
 WAITING = 4
 ASK_S = 12.0
+UNSURE = 422
 AWAY_S = 60.0
 MODELS = 6
 TAKES = 4
@@ -45,6 +46,7 @@ KEPT_DAYS = 120
 _lock = threading.Lock()
 _clips, _lines, _models, _takes = OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict()
 _model_times = {}
+_refused = set()
 _ended = deque(maxlen=8)
 _queue = deque()
 _work = {"thread": None, "away": 0.0}
@@ -270,15 +272,26 @@ def model_mora(key, index):
         return mora(_models.get(str(key or "")), _model_times.get(str(key or "")), index)
 
 
+def _model_key(line, contour):
+    return f"{abs(hash((line, json.dumps(contour)))):x}"
+
+
+def refused(line, contour):
+    """Whether correct() was told that no version of the line is sure to be right, and not that the service was away or busy."""
+    return _model_key(line, contour) in _refused
+
+
 def correct(line, contour):
     """The id of the line said right, for GET /v1/coach/model/{id}, or "" when there is no version that is sure to be."""
-    key = f"{abs(hash((line, json.dumps(contour)))):x}"
+    key = _model_key(line, contour)
     with _lock:
         if key in _models:
             _models.move_to_end(key)
             return key
     try:
         response = httpx.post(f"{base()}/say", json={"line": line, "contour": contour}, timeout=ASK_S)
+        if response.status_code == UNSURE:
+            _refused.add(key)
         if response.status_code != 200 or response.content[:4] != b"RIFF":
             return ""
     except httpx.HTTPError:
