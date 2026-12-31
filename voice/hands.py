@@ -72,8 +72,8 @@ JOB_RISKY = re.compile(
     r"allow|authori[sz]e|grant|confirm|sign up|signup|register|create (?:an |my |your |the )?account|"
     r"afmeld|accepter|godkend|tillad|bekræft|opret konto|tilmeld)\b", re.I)
 # With --job, writing or Enter in a window where words reach other people asks first, as hub/jobs.TALKS has it.
-TALKS = re.compile(r"discord|vesktop|webcord|slack|telegram|signal|whatsapp|messenger|caprine|teams|element|beeper|zulip|mattermost|"
-                   r"thunderbird|evolution|geary|mail|outlook|chat|messages|sms|irc|weechat|hexchat", re.I)
+TALKS = re.compile(r"\b(?:discord|vesktop|webcord|slack|telegram|signal|whatsapp|messenger|caprine|microsoft teams|beeper|zulip|mattermost|"
+                   r"thunderbird|evolution|geary|outlook|gmail|proton mail|weechat|hexchat|irssi)\b", re.I)
 TERMINAL_CLASS = re.compile(r"term|kitty|alacritty|^foot|wezterm|konsole|ghostty|tilix|terminator|urxvt|^st(?:-|$)|tmux|xterm|warp", re.I)
 ADDRESS_FIELD = re.compile(r"\b(?:address|location|url) bar\b|\baddress and search bar\b|\benter (?:an )?address\b|"
                            r"\btype a url\b|\benter (?:a )?url\b|\bomnibox\b", re.I)
@@ -1955,6 +1955,16 @@ def act(target, steps, job=False):
             for n, step in enumerate(plan, 1):
                 entry = {"do": step["do"], "ok": False}
                 result["steps"].append(entry)
+                if job and n > 1 and (step["do"] in ("type", "fill") or submits(step)):
+                    # An earlier step may have put another window in front: what is typed goes there, so look again.
+                    ahead = hypr("activewindow") or {}
+                    if not ahead.get("address") or any(TERMINAL_CLASS.search(str(ahead.get(field) or "")) for field in ("class", "initialClass")) or \
+                            any(TALKS.search(str(ahead.get(field) or "")) for field in ("class", "initialClass", "title")):
+                        entry["detail"] = "needs confirmation"
+                        result["needs_confirm"], result["failed_step"] = (f"the window in front now may run commands or reach other people; ask "
+                                                                          f"{owner.called()}, then run the step again with confirmed true"), n
+                        code = EXIT_CONFIRM
+                        break
                 before_events = len(events)
                 click_before = None
                 if step["do"] in ("click", "click_text", "click_at"):

@@ -571,9 +571,9 @@ def costly(question):
         return False
     options = question.get("options") or []
     said = " ".join(str(each or "") for each in (question.get("question"), *(option.get(key) for option in options for key in ("label", "description"))))
-    if question.get("ordinary") and not question.get("plain") and not money.spends(question) and not money.SUM.search(said):
-        return False
-    return bool(question.get("plain") or money.spends(question) or weighty(question) or COSTLY_RE.search(said) or WEIGHTY_RE.search(said)
+    # A card about an ordinary step on his desktop carries an approval but sets nothing off by itself: only its words can make it costly.
+    weighs = not question.get("ordinary") and weighty(question)
+    return bool(question.get("plain") or money.spends(question) or weighs or COSTLY_RE.search(said) or WEIGHTY_RE.search(said)
                 or money.SUM.search(said))
 
 

@@ -340,11 +340,12 @@ def own_turn(ctx):
 
 def noted(tool, arguments, ctx, verdict, said):
     """After a call ran: what it tells the job he ordered about where it works (hub/jobs.py), when it ran on his words or his yes.
-    One that ran only because it reads or moves the focus teaches the job nothing, so no outside text can widen it."""
-    if not verdict.his or not tool.job:
+    One that ran only because it reads or moves the focus teaches the job nothing, so no outside text can widen it; it still tells
+    which page is in front, so a login code is not typed on another one."""
+    if not tool.job:
         return
     try:
-        jobs.note(ctx.conv, tool.job, arguments, said, sites=not verdict.job)
+        jobs.note(ctx.conv, tool.job, arguments, said, sites=verdict.his and not verdict.job, learn=verdict.his)
     except Exception:
         logger.exception("the job could not note %s", tool.name)
 

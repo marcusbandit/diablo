@@ -404,7 +404,10 @@ reference, `".file:name"` in the same folder:
   text named still goes to Jev and then a card. Such a step runs on the desk with `--job`, so the hands check the real
   button and window against the wider words and refuse a terminal or a chat (docs/hands.md). A plain address the job opened
   is no site of the job: sites come only from his words and from calls that ran on his words or his yes, and only they get
-  presses on a page (browser_act) or login codes. A card about an ordinary step is marked `ordinary`, and a short yes he
+  presses on a page (browser_act). A login code mailed by a site the job opened is typed only on a page of that same site,
+  as far as the steps tell what is in front. Writing or Enter after a step that may have put another app, tab or unnamed
+  page in front, pasting, and any step in a window that keeps secrets or settings (password managers, system settings) is
+  no ordinary step. A card about an ordinary step is marked `ordinary`, and a short yes he
   says at his desk answers it (answering.costly). A turn the hub starts itself has no job.
 - `unasked=True` is for what the brain does by itself, such as keeping a fact: in a marked turn, a call his words do not ask
   for is left undone with no card.
