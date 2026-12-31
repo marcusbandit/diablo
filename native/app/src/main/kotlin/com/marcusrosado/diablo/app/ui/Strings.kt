@@ -2,6 +2,7 @@ package com.marcusrosado.diablo.app.ui
 
 import com.marcusrosado.diablo.core.room.Group
 import com.marcusrosado.diablo.core.room.Shade
+import com.marcusrosado.diablo.core.room.Stand
 
 object S {
     const val back = "Back"
@@ -19,6 +20,7 @@ object S {
     const val japanese = "Japanese"
     const val settings = "Settings"
     const val reminders = "Reminders"
+    const val calendar = "Calendar"
     const val tomorrow = "Tomorrow"
     const val needs = "Needs you"
 
@@ -217,6 +219,28 @@ object S {
         const val refused = "Android is blocking notifications. Allow them in phone settings."
         const val sample = "Water the plants"
         val sampleAnswers = listOf("Done, tick off the reminder", "Remind me in 10 minutes", "Dismiss the reminder")
+    }
+
+    object Dates {
+        const val empty = "Nothing planned, sir."
+        const val free = "Nothing planned"
+        const val earlier = "Previous month"
+        const val later = "Next month"
+        const val today = "Back to today"
+        const val study = "Study plan"
+        const val real = "Real plan"
+        const val short = "Missing"
+        const val owed = "Still to place"
+        const val optional = "Optional"
+        const val retake = "Retake"
+        const val unconfirmed = "Unconfirmed"
+        val kinds = mapOf("exam" to "Exam", "deadline" to "Deadline", "event" to "Event")
+        val stands = mapOf(Stand.PASSED to "Passed", Stand.ENROLLED to "Enrolled", Stand.PLANNED to "Planned", Stand.FAILED to "Failed", Stand.UNPLACED to "Not placed")
+        fun ects(n: String) = "$n ECTS"
+        fun passedOf(total: String?) = if (total == null) "ECTS passed" else "of $total ECTS passed"
+        fun grade(g: String) = "Grade $g"
+        fun range(from: String, to: String) = "$from to $to"
+        fun until(day: String) = "Until $day"
     }
 
     object Pack {

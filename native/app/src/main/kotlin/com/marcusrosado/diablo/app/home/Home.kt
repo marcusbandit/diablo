@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marcusrosado.diablo.app.LocalDiablo
+import com.marcusrosado.diablo.app.calendar.Calendar
 import com.marcusrosado.diablo.app.chat.TalkPane
 import com.marcusrosado.diablo.app.chat.rememberAsks
 import com.marcusrosado.diablo.app.japanese.Japanese
@@ -49,7 +50,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 enum class Place(val about: String? = null) {
-    JAPANESE(S.japanese), WORKOUT(S.workout), MEALS(S.meals), SCAN(S.meals), REMINDERS(S.reminders), SETTINGS;
+    JAPANESE(S.japanese), WORKOUT(S.workout), MEALS(S.meals), SCAN(S.meals), REMINDERS(S.reminders), CALENDAR(S.calendar), SETTINGS;
 
     val hint: String get() = about?.let { S.Chat.talkAbout(if (this == JAPANESE) it else it.lowercase()) } ?: S.Chat.talkTo("Diablo")
 }
@@ -59,7 +60,8 @@ class Nav(first: List<Place> = emptyList()) {
     val stack: SnapshotStateList<Place> = mutableStateListOf(*first.toTypedArray())
     val top: Place? get() = stack.lastOrNull()
     var talking by mutableStateOf(false)
-    val where: List<String> get() = listOfNotNull(top?.about)
+    var shown by mutableStateOf<String?>(null)
+    val where: List<String> get() = listOfNotNull(top?.about, shown)
 
     fun open(place: Place) {
         stack.clear()
@@ -78,6 +80,15 @@ class Nav(first: List<Place> = emptyList()) {
 
     companion object {
         val Keeper = listSaver<Nav, String>({ n -> n.stack.map { it.name } }, { names -> Nav(names.map(Place::valueOf)) })
+    }
+}
+
+@Composable
+fun Shows(what: String?) {
+    val nav = LocalNav.current
+    DisposableEffect(nav, what) {
+        nav.shown = what
+        onDispose { nav.shown = null }
     }
 }
 
@@ -203,6 +214,7 @@ private fun Page(split: Boolean, onWelcome: () -> Unit) {
                         Place.MEALS -> Meals(nav::back) { nav.push(Place.SCAN) }
                         Place.SCAN -> Scan(nav::back)
                         Place.REMINDERS -> Reminders(nav::back)
+                        Place.CALENDAR -> Calendar(nav::back)
                         Place.SETTINGS -> SettingsPage(nav::back, onWelcome)
                     }
                 }
