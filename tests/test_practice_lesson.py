@@ -298,36 +298,22 @@ class SoundCase(Server):
             self.assertEqual(self.client.get("/v1/coach/say", params={"text": "何でも言う"}, headers=HEADERS).status_code, 404)
             self.assertEqual(self.client.get("/v1/coach/say", params={"text": "水"}).status_code, 403)
 
-    def test_a_word_said_unchecked_is_made_again_once_the_accent_part_is_back(self):
-        accent = mock.Mock(**{"on.return_value": True, "correct.return_value": "", "sound.return_value": None, "refused.return_value": False})
+    def test_a_word_said_unchecked_takes_the_checked_sound_once_there_is_one(self):
+        accent = mock.Mock(**{"on.return_value": True, "correct.return_value": "", "sound.return_value": None})
         checked = WAV + b"checked"
         with mock.patch.object(pitch, "of", return_value=FLAT), mock.patch.object(aloud.parts, "other", return_value=accent), \
                 mock.patch.object(tts, "speak", return_value=WAV) as speak, mock.patch.object(aloud, "_stretched", side_effect=lambda sound: sound + b"slow"):
             first = aloud.wav("水", slow=True)
             self.assertEqual(aloud.wav("水", slow=True), first)
-            speak.assert_called_once()
-            with mock.patch.object(aloud, "UNCHECKED_S", 0), mock.patch.object(tts, "speak", side_effect=RuntimeError("no voice")):
-                self.assertEqual(aloud.wav("水", slow=True), first)
-            accent.sound.return_value = checked
+            accent.correct.assert_called_once()
             with mock.patch.object(aloud, "UNCHECKED_S", 0):
+                self.assertEqual(aloud.wav("水", slow=True), first)
+                self.assertEqual(accent.correct.call_count, 2)
+                accent.sound.return_value = checked
                 self.assertEqual((aloud.wav("水"), aloud.wav("水", slow=True)), (checked, checked + b"slow"))
             accent.sound.return_value = None
             self.assertEqual(aloud.wav("水"), checked)
             speak.assert_called_once()
-
-    def test_a_line_the_accent_part_will_never_be_sure_of_is_recorded_once(self):
-        from hub.parts.accent import accent
-
-        away, unsure = mock.Mock(status_code=503, content=b""), mock.Mock(status_code=422, content=b"")
-        with mock.patch.object(pitch, "of", return_value=FLAT), mock.patch.object(accent, "on", return_value=True), mock.patch.object(accent, "base", return_value="http://accent"), \
-                mock.patch.object(aloud, "UNCHECKED_S", 0), mock.patch.object(tts, "speak", return_value=WAV) as speak, mock.patch.object(accent.httpx, "post", return_value=away) as post:
-            aloud.wav("水")
-            aloud.wav("水")
-            self.assertEqual(speak.call_count, 2)
-            post.return_value = unsure
-            aloud.wav("水")
-            aloud.wav("水")
-            self.assertEqual(speak.call_count, 3)
 
     def test_a_voice_that_fails_keeps_nothing(self):
         with mock.patch.object(tts, "speak", side_effect=RuntimeError("no voice")):

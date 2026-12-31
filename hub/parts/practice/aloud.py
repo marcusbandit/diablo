@@ -2,8 +2,8 @@
 
 A word comes from the accent part, which says it with a Tokyo pitch that was checked, and a sentence in the voice he
 practises with. Slower is the same recording stretched here, so no voice is asked twice. Only what practice shows can be
-asked for, and each recording is made once and kept beside the database. A word whose pitch could not be checked, with the
-accent part away, is said by the voice for now and made again after UNCHECKED_S.
+asked for, and each recording is made once and kept beside the database. A line whose pitch could not be checked, with the
+accent part away or not sure of it, keeps the voice's recording, and the accent part is asked again after UNCHECKED_S.
 """
 
 import hashlib
@@ -63,33 +63,27 @@ def _keep(path, sound):
         old.unlink(missing_ok=True)
 
 
-def _spoken(text, reading):
-    """The sound of a text at its own speed, and whether it may be kept: its pitch was checked, or nobody can say more of it."""
-    accent, contour = parts.other("accent", "accent"), pitch.of(text, reading or text)
-    if accent and accent.on() and contour:
-        sound = accent.sound(accent.correct(text, contour))
-        if sound:
-            return sound, True
-    final = not contour or bool(accent) and accent.refused(text, contour)
-    return tts.whole_wav(tts.speak(f"{text}。", language=coach.language(), origin="practice", persona=personas.DIABLO)), final
+def _checked(text, contour):
+    """The sound of a text with its pitch checked, or None while the accent part is away or for a line it is not sure of."""
+    accent = parts.other("accent", "accent")
+    return accent.sound(accent.correct(text, contour)) if accent and accent.on() and contour else None
 
 
 def _recorded(text, reading):
-    """The file with the sound of a text at its own speed."""
+    """The file with the sound of a text at its own speed. The voice is asked for it once at most."""
     path = _path(text)
     unchecked = path.with_stem(f"{path.stem}-unchecked")
-    if path.exists() or unchecked.exists() and time.time() - unchecked.stat().st_mtime < UNCHECKED_S:
-        return path if path.exists() else unchecked
-    try:
-        sound, checked = _spoken(text, reading)
-    except Exception:
-        if not unchecked.exists():
-            raise
-        logger.exception("practice could not say a line anew, so its last recording stands")
+    if path.exists():
+        return path
+    if unchecked.exists() and time.time() - unchecked.stat().st_mtime < UNCHECKED_S:
         return unchecked
-    made = path if checked else unchecked
-    _slow(made).unlink(missing_ok=True)
-    _keep(made, sound)
+    contour = pitch.of(text, reading or text)
+    sound = _checked(text, contour)
+    if not sound and unchecked.exists():
+        os.utime(unchecked)
+        return unchecked
+    made = path if sound or not contour else unchecked
+    _keep(made, sound or tts.whole_wav(tts.speak(f"{text}。", language=coach.language(), origin="practice", persona=personas.DIABLO)))
     return made
 
 
