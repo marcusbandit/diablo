@@ -112,7 +112,7 @@ class CalendarRoomTest {
 
     @Test
     fun `the plan shows the running term and what it lacks`() {
-        assertEquals(listOf(1L, 2L), dates.plans.map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), dates.plans.map { it.id })
         val plan = dates.plan(9)!!
         assertTrue(plan.real)
         assertEquals("Spr 26", plan.running!!.short)
