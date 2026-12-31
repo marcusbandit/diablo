@@ -1,14 +1,18 @@
 package com.marcusrosado.diablo.app
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.marcusrosado.diablo.app.home.Home
 import com.marcusrosado.diablo.app.home.Nav
@@ -89,7 +93,7 @@ class RemindersTest {
         on("reminders-open", nav, { hub.rooms["GET /v1/questions"] = com.marcusrosado.diablo.core.jsonOf("questions" to emptyList<Any>()) }) {
             posture = Posture.OPEN
             wait("the tile") { sees("Water the plants") }
-            rule.onNodeWithText(S.reminders).performClick()
+            rule.onNode(hasText(S.reminders) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
             play()
             assertEquals(Place.REMINDERS, nav.top)
             rule.onNodeWithText(S.Alerts.off).assertIsDisplayed()

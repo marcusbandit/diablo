@@ -1,11 +1,13 @@
 package com.marcusrosado.diablo.phone
 
+import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
-import android.content.pm.ApplicationInfo
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -16,6 +18,10 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+
+private const val LOOK = "com.marcusrosado.diablo.phone.LOOK"
+const val LOOK_MS = 600_000L
+const val CONNECT_MS = 15_000L
 
 object Alerts {
     private const val ON = "alerts"
@@ -36,12 +42,27 @@ object Alerts {
         val service = Intent(context, Listener::class.java)
         val work = runCatching { WorkManager.getInstance(context) }.getOrNull()
         if (wanted(context)) {
-            runCatching { ContextCompat.startForegroundService(context, service) }
+            Listener.live?.look() ?: runCatching { ContextCompat.startForegroundService(context, service) }
             work?.enqueueUniquePeriodicWork(CHECK, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<Check>(15, TimeUnit.MINUTES).build())
         } else {
             context.stopService(service)
             work?.cancelUniqueWork(CHECK)
         }
+    }
+
+    fun hold(context: Context, ms: Long): PowerManager.WakeLock =
+        context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "diablo:listener").apply { acquire(ms) }
+
+    fun rouse(context: Context, ms: Long) {
+        val look = PendingIntent.getBroadcast(context, 0, Intent(context, Woken::class.java).setAction(LOOK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        context.getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + ms, look)
+    }
+
+    fun roused(context: Context) {
+        if (!wanted(context)) return
+        if (Listener.live?.fresh == true) return rouse(context, LOOK_MS)
+        hold(context, CONNECT_MS)
+        follow(context)
     }
 
     private val done = LinkedHashSet<String>()
@@ -62,7 +83,7 @@ object Alerts {
         }
         settled(id)
         if (spec == null || !rings(spec)) return
-        val out = runCatching { Intents.fire(Marked(context), spec) }.getOrElse { Intents.Outcome(false, it.message ?: it.javaClass.simpleName) }
+        val out = runCatching { Intents.fire(context.applicationContext, spec) }.getOrElse { Intents.Outcome(false, it.message ?: it.javaClass.simpleName) }
         PhoneLink.request(context, "POST", "/v1/phone/commands/$id/result", JSONObject().put("ok", out.ok).put("detail", out.detail).toString())
     }
 
@@ -75,14 +96,12 @@ object Alerts {
     }
 }
 
-private class Marked(base: Context) : ContextWrapper(base) {
-    private val info by lazy { ApplicationInfo(base.applicationInfo).apply { icon = R.drawable.ic_stat_diablo } }
-    override fun getApplicationInfo(): ApplicationInfo = info
-}
-
 class Woken : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Alerts.follow(context)
+        when (intent.action) {
+            LOOK -> Alerts.roused(context)
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> Alerts.follow(context)
+        }
     }
 }
 
