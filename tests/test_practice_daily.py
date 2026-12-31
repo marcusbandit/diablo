@@ -259,7 +259,7 @@ class AskCase(DayBase):
         self.assertEqual(loop.last["practice"], "he is practising")
 
     def test_away_asleep_and_switched_off(self):
-        settings.set_setting("proactive.night", "23:00-09:00")
+        settings.set_setting("proactive.night", "21:00-09:00")
         loop = self.loop()
         self.assertNotIn("practice", self.asks(AFTERNOON, 5, loop=loop, screen="locked"))
         self.assertIn("the screen is locked", loop.last["held"]["practice"])
