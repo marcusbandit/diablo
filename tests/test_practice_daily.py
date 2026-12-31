@@ -38,35 +38,43 @@ class WordsCase(unittest.TestCase):
         for text in ("Did I practise Japanese today?", "I haven't practised my Japanese yet", "I will do my Japanese later", "I practised Japanese yesterday",
                      "Remind me to practise Japanese", "Let's practise Japanese", "I finished a Japanese film", "She practised Japanese", "I did not do my Japanese",
                      "I need to get my Japanese done", "I practise Japanese every day", "I had Japanese food", "I almost finished my Japanese practice",
-                     "start Japanese practice", "my practice is done", "I did a Japanese dish for dinner", "when I have done my Japanese I will eat", ""):
+                     "start Japanese practice", "my practice is done", "I did a Japanese dish for dinner", "when I have done my Japanese I will eat", "",
+                     "I studied Japanese in high school", "I've been studying Japanese since 2020", "I practised Japanese on Monday", "I have studied Japanese before",
+                     "I studied Japanese at university", "I studied Japanese as a kid"):
             self.assertFalse(daily.says_so(text), text)
 
     def test_what_counts_as_asking_him(self):
-        for text in ("Did you do your Japanese practice today?", "Morning! Have you practised yet?", "Have you done your Japanese today, sir?"):
+        for text in ("Did you do your Japanese practice today?", "Morning! Have you practised yet?", "Have you done your Japanese today, sir?",
+                     "Did you get to practise today?", "Did you finish your Japanese session?", "Did you manage to study some kanji today?"):
             self.assertTrue(daily.asked(text), text)
-        for text in ("Shall we practise some Japanese?", "Your Japanese went well.", "Did you practise Japanese yesterday?", "Did you eat?"):
+        for text in ("Shall we practise some Japanese?", "Your Japanese went well.", "Did you practise Japanese yesterday?", "Did you eat?",
+                     "Did you see the Japanese film?", "Did you have Japanese food?", "Did you practise the piano?", "Have you finished the Japanese book?"):
             self.assertFalse(daily.asked(text), text)
 
     def test_a_yes_to_the_question(self):
-        for text in ("yes", "Yeah, on the train", "I did", "already done"):
+        for text in ("yes", "Yeah, on the train", "I did", "already done", "Yes, just now", "yep, after lunch"):
             self.assertTrue(daily.agrees(text), text)
-        for text in ("no", "not yet", "yes, but I will do it later", "yes?", "okay"):
+        for text in ("no", "not yet", "yes, but I will do it later", "yes?", "okay", "Yes, remind me in an hour", "Sure, start it", "sure",
+                     "yes, let's start", "Yeah, ask me again in ten minutes", "yes, do it now"):
             self.assertFalse(daily.agrees(text), text)
 
     def test_the_card_takes_a_yes_only_for_what_is_done(self):
         card = {"id": "q", "action": {"checkin": "practice"}}
-        for text in ("yes", "Yes I did", "already done", "yes, I practised already", "I have"):
+        for text in ("yes", "Yes I did", "already done", "yes, I practised already", "I have", "Finished", "I just finished", "I practised", "I finished my practice",
+                     "Just practised, thanks"):
             self.assertEqual(checkins.reply_choice(card, text), 0, text)
         for text in ("no", "not yet", "No, I haven't", "not yet, remind me in ten minutes"):
             self.assertEqual(checkins.reply_choice(card, text), 1, text)
-        for text in ("okay, I will", "sure", "yes, I will do it now", "what is the weather", "have I?"):
+        for text in ("okay, I will", "sure", "yes, I will do it now", "what is the weather", "have I?", "finished?", "I will have finished soon",
+                     "almost finished", "when I have finished", "start practice", "I practised yesterday", "practise"):
             self.assertNotEqual(checkins.reply_choice(card, text), 0, text)
         self.assertEqual(checkins.persona_of(card), personas.DIABLO)
 
     def test_reminders_that_ask_for_practice_and_nothing_else(self):
-        for text in OURS:
+        for text in (*OURS, "Let's start the day with a short round of Japanese practice.", "Practise Japanese at 14:00", "Practise kana with your Japanese cards"):
             self.assertTrue(daily.asks_for_it(text), text)
-        for text in ("Buy the Japanese study book", "Take your creatine", "Email the Japanese teacher about the study plan", "Japanese exam"):
+        for text in ("Buy the Japanese study book", "Take your creatine", "Email the Japanese teacher about the study plan", "Japanese exam",
+                     "Japanese session with Alex at the library", "Japanese study group", "Japanese practice in room 3", "Study Japanese at the cafe"):
             self.assertFalse(daily.asks_for_it(text), text)
 
 

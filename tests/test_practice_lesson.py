@@ -69,6 +69,8 @@ class PaintCase(LessonBase):
         coach.mark("要る", False, "いる", "to need", now=NOW - DAY)
         text = "水はいりません"
         self.assertEqual(set(colours(paint.Palette().paint(text), text)), {"水", "いりません"})
+        for text, whole in (("昨日はいりました", "はいりました"), ("まだはいりません", "はいりません"), ("来週はいります", "はいります")):
+            self.assertIn(whole, [word["surface"] for word in furigana.words(text)])
         text = "部屋にはいります"
         self.assertEqual(set(colours(paint.Palette().paint(text), text)), {"部屋", "はいります"})
 
@@ -140,6 +142,14 @@ class TaughtCase(LessonBase):
         self.ask("猫")
         self.assertIsNone(self.state["plan"]["lesson"])
 
+    def test_a_lesson_nobody_hears_is_not_ticked_off(self):
+        self.meets("水")
+        session, state = practice._open()
+        out = practice._taken(session, state["item"]["id"], "water", "typed", "passed-1", answers.RIGHT, "", NOW + 5, self.rng, passed=True)
+        self.assertEqual(out["say"], [])
+        self.assertNotIn("水", self.state.get("taught", []))
+        self.assertNotIn("lesson", self.state)
+
     def test_his_guess_alone_decides_how_the_word_stands(self):
         self.meets("水")
         self.take("water")
@@ -188,6 +198,14 @@ class SlowerCase(LessonBase):
         for text in ("slow", "the slow train", "he drives slowly to work", "おそい"):
             self.assertFalse(answers.slower(text), text)
 
+    def test_slowly_is_an_answer_where_it_is_the_right_one(self):
+        self.meets("水")
+        self.take("water")
+        session, state = practice._open()
+        state["item"].update(kind=answers.MEAN, accept=["slowly"])
+        practicestore.coach_save(session, "diablo", state)
+        self.assertEqual(self.take("slowly")["verdict"], answers.RIGHT)
+
     def test_without_a_lesson_it_is_the_question_again(self):
         coach.mark("水", False, "みず", "water", now=NOW - 2 * DAY)
         self.ask("水")
@@ -230,6 +248,14 @@ class CardCase(LessonBase):
         for word in ("お茶", "犬"):
             self.assertFalse(any("水" in one["sentence"] for one in cards.of(word)["examples"]))
 
+    def test_the_question_behind_a_word_he_says_again_is_held_back_too(self):
+        self.meets("猫")
+        session, state = practice._open()
+        state["plan"] = {**state["plan"], "item": practice._item(practice_words.BY_LINE["水"], answers.SAY, "水", colour="new")}
+        state["item"]["tone"] = {"word": "猫"}
+        practicestore.coach_save(session, "diablo", state)
+        self.assertEqual(cards.of("水"), {"word": "水", "paint": None, "examples": [], "audio": "", "slow": ""})
+
     def test_a_word_of_his_own_shows_only_what_was_checked(self):
         coach.mark("ふくろ", False, "ふくろ", "bag", now=NOW - DAY)
         coach.mark("眠気", False, "ねむけ", "drowsiness", now=NOW - DAY)
@@ -268,6 +294,21 @@ class SoundCase(Server):
             stretched.assert_called_once()
             self.assertEqual(self.client.get("/v1/coach/say", params={"text": "何でも言う"}, headers=HEADERS).status_code, 404)
             self.assertEqual(self.client.get("/v1/coach/say", params={"text": "水"}).status_code, 403)
+
+    def test_a_word_said_unchecked_is_made_again_once_the_accent_part_is_back(self):
+        accent = mock.Mock(**{"on.return_value": True, "correct.return_value": "", "sound.return_value": None})
+        checked = WAV + b"checked"
+        with mock.patch.object(pitch, "of", return_value=FLAT), mock.patch.object(aloud.parts, "other", return_value=accent), \
+                mock.patch.object(tts, "speak", return_value=WAV) as speak, mock.patch.object(aloud, "_stretched", side_effect=lambda sound: sound + b"slow"):
+            first = aloud.wav("水", slow=True)
+            self.assertEqual(aloud.wav("水", slow=True), first)
+            speak.assert_called_once()
+            accent.sound.return_value = checked
+            with mock.patch.object(aloud, "UNCHECKED_S", 0):
+                self.assertEqual((aloud.wav("水"), aloud.wav("水", slow=True)), (checked, checked + b"slow"))
+            accent.sound.return_value = None
+            self.assertEqual(aloud.wav("水"), checked)
+            speak.assert_called_once()
 
     def test_a_voice_that_fails_keeps_nothing(self):
         with mock.patch.object(tts, "speak", side_effect=RuntimeError("no voice")):

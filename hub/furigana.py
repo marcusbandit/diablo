@@ -275,6 +275,15 @@ def _entry(word, said):
     return parts[0].begin(), parts[-1].end(), surface, lemma, reading, word["kind"]
 
 
+@lru_cache(maxsize=512)
+def _is_thing(surface):
+    """Whether a word is a noun or pronoun that names something, and no moment as 昨日 or まだ is."""
+    with _lock:
+        tokenizer, mode = _tokenizer()
+        found = [morpheme.part_of_speech() for morpheme in tokenizer.tokenize(surface, mode)]
+    return bool(found) and all(kind[0] in ("名詞", "代名詞", "接頭辞", "接尾辞") and kind[2] != "副詞可能" for kind in found)
+
+
 def _needed(found):
     """The words of _cut() with はいりません after a noun as は and いりません: it is what he does not need, and only a bath
     is entered with no particle."""
@@ -282,8 +291,8 @@ def _needed(found):
     for entry in found:
         at, end, surface, lemma, _, kind = entry
         before = out[-1] if out else None
-        if (kind == "word" and lemma == "はいる" and surface.startswith("はいり") and before and before[5] == "word" and before[1] == at
-                and not before[2].endswith("風呂")):
+        if (kind == "word" and lemma == "はいる" and surface.startswith("はいりません") and before and before[5] == "word" and before[1] == at
+                and not before[2].endswith("風呂") and _is_thing(before[2])):
             out.append((at, at + 1, "は", "は", "は", "particle"))
             out.extend((at + 1 + start, at + 1 + stop, *rest) for start, stop, *rest in _cut(surface[1:]))
         else:

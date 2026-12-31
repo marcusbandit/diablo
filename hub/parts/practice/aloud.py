@@ -2,7 +2,8 @@
 
 A word comes from the accent part, which says it with a Tokyo pitch that was checked, and a sentence in the voice he
 practises with. Slower is the same recording stretched here, so no voice is asked twice. Only what practice shows can be
-asked for, and each recording is made once and kept beside the database.
+asked for, and each recording is made once and kept beside the database. A word whose pitch could not be checked, with the
+accent part away, is said by the voice for now and made again after UNCHECKED_S.
 """
 
 import hashlib
@@ -10,6 +11,7 @@ import logging
 import os
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from ... import db, parts, personas, tts
@@ -20,6 +22,7 @@ logger = logging.getLogger("diablo.hub.practice")
 SLOW = 0.7
 KEPT = 600
 WORK_S = 30
+UNCHECKED_S = 3600
 DIRECTORY = "practice-audio"
 _making = threading.Lock()
 
@@ -43,9 +46,12 @@ def _folder():
     return Path(os.path.dirname(db.path()) or ".") / DIRECTORY
 
 
-def _path(text, slow=False):
-    name = hashlib.sha256(text.encode()).hexdigest()[:24]
-    return _folder() / f"{name}{'-slow' if slow else ''}.wav"
+def _path(text):
+    return _folder() / f"{hashlib.sha256(text.encode()).hexdigest()[:24]}.wav"
+
+
+def _slow(path):
+    return path.with_stem(f"{path.stem}-slow")
 
 
 def _keep(path, sound):
@@ -58,13 +64,26 @@ def _keep(path, sound):
 
 
 def _spoken(text, reading):
-    """The sound of a text at its own speed, and whether its pitch was checked."""
+    """The sound of a text at its own speed, and whether it may be kept: its pitch was checked, or nothing is known of it."""
     accent, contour = parts.other("accent", "accent"), pitch.of(text, reading or text)
     if accent and accent.on() and contour:
         sound = accent.sound(accent.correct(text, contour))
         if sound:
-            return sound
-    return tts.whole_wav(tts.speak(f"{text}。", language=coach.language(), origin="practice", persona=personas.DIABLO))
+            return sound, True
+    return tts.whole_wav(tts.speak(f"{text}。", language=coach.language(), origin="practice", persona=personas.DIABLO)), not contour
+
+
+def _recorded(text, reading):
+    """The file with the sound of a text at its own speed."""
+    path = _path(text)
+    unchecked = path.with_stem(f"{path.stem}-unchecked")
+    if path.exists() or unchecked.exists() and time.time() - unchecked.stat().st_mtime < UNCHECKED_S:
+        return path if path.exists() else unchecked
+    sound, checked = _spoken(text, reading)
+    made = path if checked else unchecked
+    _slow(made).unlink(missing_ok=True)
+    _keep(made, sound)
+    return made
 
 
 def _stretched(sound):
@@ -80,9 +99,7 @@ def wav(text, slow=False):
     if text not in known and not teaching.is_example(text):
         return None
     with _making:
-        path = _path(text)
-        if not path.exists():
-            _keep(path, _spoken(text, known.get(text, "")))
-        if slow and not _path(text, True).exists():
-            _keep(_path(text, True), _stretched(path.read_bytes()))
-        return _path(text, slow).read_bytes()
+        path = _recorded(text, known.get(text, ""))
+        if slow and not _slow(path).exists():
+            _keep(_slow(path), _stretched(path.read_bytes()))
+        return (_slow(path) if slow else path).read_bytes()

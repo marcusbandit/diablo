@@ -62,7 +62,7 @@ def coach_say(text: str, slow: bool = False):
         raise HTTPException(status_code=502, detail="the voice failed") from None
     if sound is None:
         raise HTTPException(status_code=404, detail="practice has no such line")
-    return Response(content=sound, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
+    return Response(content=sound, media_type="audio/wav", headers={"Cache-Control": "private, max-age=3600"})
 
 
 class PracticeWordIn(BaseModel):

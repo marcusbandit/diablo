@@ -948,6 +948,7 @@ PRACTISED_WHY = "he has practised today"
 
 PRACTICE_NAMED = re.compile(r"\b(?:practi[cs]ed|practi[cs]e|practi[cs]ing|japanese|session|finished)\b", re.IGNORECASE)
 PRACTICE_DONE = {"yes", "yeah", "yep", "yup", "ja", "did", "done", "already", "have"}
+PRACTISED = re.compile(r"\b(?:practi[cs]ed|finished)\b", re.IGNORECASE)
 PRACTICE_PLAN = {"will", "i'll", "later", "soon", "now", "to"}
 
 
@@ -993,12 +994,15 @@ _snoozes = {}
 
 def practice_choice(text):
     """The same for the practice card: a yes is his word that he practised, so only one that is plainly about what is done
-    counts, never "sure" or "okay, I will"."""
-    low = PRACTICE_NAMED.sub(" ", str(text or "").replace("’", "'"))
-    picked = creatine_choice(low)
-    if picked == 0 and not PRACTICE_DONE.intersection(plain(low)):
-        return None
-    return None if picked == 0 and PRACTICE_PLAN.intersection(plain(low)) else picked
+    counts, "finished" on its own too, never "sure" or "okay, I will"."""
+    line = str(text or "").replace("’", "'")
+    low = PRACTICE_NAMED.sub(" ", line)
+    words, picked = plain(low), creatine_choice(low)
+    if picked == 1 or PRACTICE_PLAN.intersection(words) or line.strip().endswith("?"):
+        return picked or None
+    if PRACTISED.search(line) and len(words) <= 10 and CREATINE_WORDS.issuperset(words):
+        return 0
+    return picked if PRACTICE_DONE.intersection(words) else None
 
 
 def creatine_snooze(question, text):

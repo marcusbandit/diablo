@@ -2169,7 +2169,7 @@ async def _take(text, source="voice", client_id=None, now=None, rng=random, ask=
         verdict = answers.UNSURE
     if not item.get("tone") and verdict not in (answers.RIGHT, answers.STOP) and answers.faults(fixed) and not an_order(bare, item):
         return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, VOID, "", stamp, rng)
-    if (state.get("lesson") or {}).get("for") == item["id"] and answers.slower(fixed):
+    if verdict != answers.RIGHT and (state.get("lesson") or {}).get("for") == item["id"] and answers.slower(fixed):
         return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, "", "", stamp, rng, False, lambda now_open: _slower(now_open, stamp, rng))
     if item.get("tone") and verdict != answers.STOP:
         if called or an_order(bare, item) or verdict == answers.UNSURE and not answers.SCRIPT.search(bare) and answers.about(bare):
@@ -2316,7 +2316,7 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
         else:
             said = settle(state, verdict, now, rng, aside, used=verdict == answers.RIGHT and _in_his_line(item, [text]))
         moved = state["item"]["id"] != item_id or state["status"] == "ended"
-        if meets and moved and not item.get("void") and not item.get("same") and said:
+        if meets and moved and not passed and not item.get("void") and not item.get("same") and said:
             _teach(state, item, plan, verdict, said, rng)
         if passed:
             said = []

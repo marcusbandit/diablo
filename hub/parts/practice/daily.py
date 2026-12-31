@@ -35,16 +35,24 @@ PRACTISED = re.compile(
     rf"^\s*{_FILLER}{_ME}(?:(?:been\s+)?(?:practi[cs]ing|studying)|practi[cs]ed|studied|reviewed|drilled|øvet|øvede)\s+{_MINE}{_LANGUAGE}\b"
     rf"|^\s*{_FILLER}{_ME}(?:did|done|finished|completed|lavet|lavede)\s+(?:doing\s+|practi[cs]ing\s+)?{_MINE}{_LANGUAGE}(?:\s+{_WORK})?{_END}"
     rf"|^\s*{_FILLER}{_MINE}{_LANGUAGE}(?:\s+{_WORK})?\s+(?:(?:is|has|been|er|already|all|now)\s+)*(?:done|finished|færdig)\b", re.I)
-OTHER_DAY = re.compile(r"\b(?:yesterday|tomorrow|last|ago|every|always|often|usually|never|used to|once|years?|months?|weeks?|igår|i går|imorgen|i morgen)\b", re.I)
+OTHER_DAY = re.compile(r"\b(?:yesterday|tomorrow|last|ago|every|always|often|usually|never|used to|once|years?|months?|weeks?|igår|i går|imorgen|i morgen|"
+                       r"since|back in|back when|growing up|as a (?:kid|child|teenager|student)|the other day|(?:19|20)\d\d|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|"
+                       r"(?:in|at|during) (?:(?:high|middle|primary|elementary|secondary) school|school|college|university|uni))\b|\bbefore\s*(?:$|[.,;!])", re.I)
 NOT_SO = re.compile(r"\b(?:no|not|nope|nah|never|need|needs|should|could|would|will|gonna|want|wanna|if|when|until|unless|almost|nearly|half|later|forgot|ikke|nej|skal|vil)\b"
                     r"|n't\b|'ll\b|\bgoing\s+to\b", re.I)
-ASKED = re.compile(rf"\bdid you\b[^?]*\b(?:{_LANGUAGE}|practi[cs]e)\b[^?]*\?|\bhave you\b[^?]*\b(?:done|finished|practi[cs]ed|studied|had)\b[^?]*\b(?:{_LANGUAGE}|practi[cs]e)\b[^?]*\?"
-                   rf"|\bhave you practi[cs]ed\b[^?]*\?", re.I)
-YES = frozenset("yes yeah yep yup ja sure already done absolutely definitely".split())
+_YOUR = r"(?:(?:your|any|some|the|a|an|today's|all|of|bit|little|round|daily|quick|short)\s+)*"
+_ASKED_END = r"(?=\s*[?,.]|\s+(?:today|yet|already|now|earlier|this|so|in|for|before|after|on|at)\b)"
+ASKED = re.compile(
+    rf"\b(?:did|have) you\s+(?:(?:already|just|manage to|get to|remember to|find time to|even|actually)\s+)*"
+    rf"(?:(?:practi[cs]ed?|study|studied|review|reviewed|drill|drilled)(?:\s+{_YOUR}{_LANGUAGE}(?:\s+{_WORK})?)?{_ASKED_END}"
+    rf"|(?:do|done|finish|finished|complete|completed|have|had|get|gotten|got|fit in|squeeze in)\s+{_YOUR}(?:{_LANGUAGE}(?:\s+{_WORK})?|practi[cs]e(?:\s+session)?){_ASKED_END})[^?]*\?", re.I)
+WANTS = re.compile(r"\b(?:remind|start|begin|let|let's|lets|ask|tell|show|open|play|please|soon|tonight|do (?:it|that|one)|(?<!just )now|in (?:an?|\d+|half|\w+) (?:\w+ )?(?:hours?|minutes?|mins?|bit|while|moment|sec|seconds?))\b", re.I)
+YES = frozenset("yes yeah yep yup ja already done absolutely definitely".split())
 I_DID = (("i", "did"), ("i", "have"))
 ABOUT_RE = re.compile(r"\b(?:japanese|coach mode|language practi[cs]e|practi[cs]e (?:your |my |the )?(?:japanese|language|kana|kanji))\b", re.I)
 PRACTISE_RE = re.compile(r"\b(?:practi[cs]e|practi[cs]ing|coach|study|studying|session|learn|øv)\b", re.I)
-ERRAND_RE = re.compile(r"\b(?:buy|order|book|pay|call|write|e-?mail|text|send|reply|answer|renew|cancel|exam|test|class|teacher|sign up|register|meet|meeting|pick up|return|hand in)\b", re.I)
+ERRAND_RE = re.compile(r"\b(?:buy|order|book|pay|call|write|e-?mail|text|send|reply|answer|renew|cancel|exam|test|class|teacher|tutor|partner|group|club|course|lecture|room|sign up|register|"
+                       r"meet|meeting|pick up|return|hand in)\b|\bwith (?!an?\b|some\b|your\b|the\b)|\bat (?!\d|noon\b|home\b|your\b|least\b)", re.I)
 _CLAUSE = re.compile(r"[^.,;!?]*(?:[.,;!?]+|$)")
 
 
@@ -58,7 +66,7 @@ def day_start(now):
 
 
 def asks_for_it(text):
-    """Whether a reminder asks for his practice and no errand beside it."""
+    """Whether a reminder asks for his practice alone: no errand, and nobody and no place to be at for it."""
     text = str(text or "")
     return bool(ABOUT_RE.search(text) and PRACTISE_RE.search(text) and not ERRAND_RE.search(text))
 
@@ -84,10 +92,10 @@ def asked(text):
 
 
 def agrees(text):
-    """Whether his reply to that question is a yes."""
+    """Whether his reply to that question is a yes, and not one that asks for something or means to do it still."""
     line = str(text or "").replace("’", "'")
     words = personas.words(line)
-    return bool(words) and "?" not in line and not NOT_SO.search(line) and not OTHER_DAY.search(line) and (words[0] in YES or tuple(words[:2]) in I_DID)
+    return bool(words) and "?" not in line and not NOT_SO.search(line) and not OTHER_DAY.search(line) and not WANTS.search(line) and (words[0] in YES or tuple(words[:2]) in I_DID)
 
 
 def evidence(now, messages=None):
