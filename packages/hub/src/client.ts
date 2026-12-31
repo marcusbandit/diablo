@@ -1,5 +1,5 @@
 import type { CameraStatus } from "./camera";
-import type { SaidHistory, SaidStanding } from "./practice";
+import type { SaidHistory, SaidStanding, WordCard } from "./practice";
 import type { Hook, NewOrder, Order, OrderList } from "./orders";
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
@@ -420,6 +420,21 @@ export class Hub {
   /** Every time he said a word, newest last, with the drawing of each. */
   async saidHistory(word: string): Promise<SaidHistory> {
     return this.request("GET", `/v1/coach/said?word=${encodeURIComponent(word)}`);
+  }
+
+  /** The checked sentences of a word and the paths of its recordings, or null from a hub that has none yet. */
+  async wordCard(word: string): Promise<WordCard | null> {
+    return this.request<WordCard>("GET", `/v1/coach/examples?word=${encodeURIComponent(word)}`).catch((e) => {
+      if (e instanceof HubError && e.status === 404) return null;
+      throw e;
+    });
+  }
+
+  /** A recording at a path the hub gave. */
+  async clip(path: string): Promise<Blob> {
+    const response = await this.fetchFn(`${this.base}${path}`, { headers: this.headers(false, true) });
+    if (!response.ok) throw new HubError(response.status, `${response.status}`);
+    return response.blob();
   }
 
   async usage(since?: number): Promise<UsageReport> {

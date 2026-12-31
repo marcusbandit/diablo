@@ -5,12 +5,12 @@ import { ScrollView } from "react-native-gesture-handler";
 
 import { hasKanji, segments, walk, type Pair, type Piece } from "../furigana";
 import { type Grown, grow, type Md, type Span } from "../markdown";
+import { inked, type Paint } from "../paint";
 import { color, font, radius, space, type } from "../tokens";
 import { readings, useReadings } from "../useReadings";
 import { Check } from "./Icon";
-import { Ruby } from "./Ruby";
 import { rubySize } from "./rubySize";
-import { Parts } from "./Words";
+import { Parts, Pieces } from "./Words";
 import type { Cut } from "../lookup";
 import { useCuts, useCutsOf } from "../useWords";
 
@@ -32,24 +32,20 @@ export function reserved(base: TextStyle, reserve: boolean): TextStyle {
   return { ...base, lineHeight: line + rubySize(size, line).extra };
 }
 
-export function Pieces({ pieces, style }: { pieces: Piece[]; style: TextStyle }) {
-  return (
-    <>
-      {pieces.map((p, k) => ("base" in p ? <Ruby key={k} base={p.base} ruby={p.ruby} style={style} /> : p.text))}
-    </>
-  );
-}
-
-/** A line with the readings over its kanji: the ones it came with, else the hub's. */
-export function RubyText({ text, known, style, selectable }: { text: string; known?: Pair[] | null; style: TextStyle; selectable?: boolean }) {
+/** A line with the readings over its kanji: the ones it came with, else the hub's. paint is how the hub draws it, when it says. */
+export function RubyText({ text, known: given, paint, style, selectable }: { text: string; known?: Pair[] | null; paint?: Paint | null; style: TextStyle; selectable?: boolean }) {
+  const known = given ?? paint?.ruby;
   const asked = useReadings(known ? "" : text);
   const pairs = known ?? asked.pairs;
   const expect = known ? known.length > 0 : asked.expect;
-  const pieces = useMemo(() => (pairs ? segments(text, pairs).pieces : null), [text, pairs]);
+  const pieces = useMemo(() => {
+    const plain = pairs ? segments(text, pairs).pieces : null;
+    return paint?.marks.length ? inked(plain ?? [{ text }], paint.marks) : plain;
+  }, [text, pairs, paint]);
   const cuts = useCuts(text);
   return (
     <Text selectable={selectable} style={reserved(style, expect)}>
-      {cuts ? <Parts pieces={pieces ?? [{ text }]} cuts={cuts} style={style} /> : pieces ? <Pieces pieces={pieces} style={style} /> : text}
+      {cuts ? <Parts pieces={pieces ?? [{ text }]} cuts={cuts} painted={paint !== undefined} style={style} /> : pieces ? <Pieces pieces={pieces} style={style} /> : text}
     </Text>
   );
 }

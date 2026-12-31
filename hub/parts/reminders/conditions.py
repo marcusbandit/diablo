@@ -28,6 +28,7 @@ AUTO, NEVER = "auto", "never"
 DONE_WHY = "he has done it already"
 SURE = 0.9
 BACK_S = 6 * 3600
+SPACED_S = 3600
 LINES_MOST = 30
 LINE_CHARS = 300
 CACHE_MOST = 100
@@ -62,12 +63,14 @@ def day_counts(found):
 
 
 def done_already(found, now):
-    """Why it need not be said any more because he has done it, or "". Asks Jev, so never on the loop."""
+    """Why it need not be said any more because he has done it, or "". Asks Jev, so never on the loop. One whose purpose is known may be a
+    second round, so a part counts only what he did from SPACED_S before it came due."""
     conditions = of(found)
     if not conditions["done"] or wakes_him(conditions):
         return ""
     text = str(found.get("text") or "").strip()
-    said = "" if found.get("judged") else parts.ask("already done", text, now)
+    since = float(found.get("due") or found.get("at") or now) - SPACED_S if found.get("purposed") else None
+    said = "" if found.get("judged") else parts.ask("already done", text, now, since)
     if said:
         return str(said)
     return DONE_WHY if text and he_said_so(found, text, now) else ""

@@ -188,4 +188,5 @@ around it. The hub keeps them with the take and the model, and `?mora=i` on `GET
 `GET /v1/coach/model/{key}` answers mora `i` alone, counted across all the phrases in the order the kana are drawn, so a tap on a
 kana plays it. A service from before this answers no times, and those ask 404. `presence/ToneGraph.qml` draws it at the desk and
 `app/src/ui/ToneGraph.tsx` in the app. The web app's Japanese page (`web/src/views/Japanese.tsx`) lists every word he has said, the ones
-that are wrong first, with each time he said it drawn under the other (`GET /v1/coach/said?word=`).
+that are wrong first, with each time he said it drawn under the other (`GET /v1/coach/said?word=`), under
+its checked examples in his colours, to be heard at two speeds (`GET /v1/coach/examples?word=`).

@@ -349,6 +349,7 @@ class AnotherWordIsNotRightCase(Talk):
         self.assertEqual((state["missed"], state["item"]["tries"]), (before["missed"], before["item"]["tries"]))
 
     def test_the_word_said_back_after_a_sound_off_does_not_count_as_told(self):
+        coach.mark("いくら", False, now=NOW - DAY)
         self.asks(IKURA, answers.SAY)
         out = self.he_says("いぐら", answer="right", say="Yes, that is it.", heard="いくら")
         _, state = practice._open()

@@ -48,6 +48,7 @@ index sqlite_autoindex_calendar_events_1
 index sqlite_autoindex_chat_owners_1
 index sqlite_autoindex_coach_aids_1
 index sqlite_autoindex_coach_bank_1
+index sqlite_autoindex_coach_examples_1
 index sqlite_autoindex_connection_calls_1
 index sqlite_autoindex_connection_tools_1
 index sqlite_autoindex_connections_1
@@ -67,6 +68,7 @@ index sqlite_autoindex_pair_codes_1
 index sqlite_autoindex_phone_calls_1
 index sqlite_autoindex_pictures_jobs_1
 index sqlite_autoindex_plan_told_1
+index sqlite_autoindex_practice_days_1
 index sqlite_autoindex_products_1
 index sqlite_autoindex_publish_looks_1
 index sqlite_autoindex_publish_pages_1
@@ -103,6 +105,7 @@ CREATE TABLE calendar_events ( calendar INTEGER NOT NULL, key TEXT NOT NULL, day
 CREATE TABLE chat_owners ( app TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', chat TEXT NOT NULL DEFAULT '', since REAL NOT NULL )
 CREATE TABLE coach_aids ( word TEXT PRIMARY KEY, aid TEXT NOT NULL, added REAL NOT NULL )
 CREATE TABLE coach_bank ( line TEXT PRIMARY KEY, item TEXT NOT NULL, added REAL NOT NULL )
+CREATE TABLE coach_examples ( lang TEXT NOT NULL DEFAULT 'ja', word TEXT NOT NULL, sentence TEXT NOT NULL, reading TEXT NOT NULL, meaning TEXT NOT NULL, added REAL NOT NULL, PRIMARY KEY (lang, word, sentence) )
 CREATE TABLE coach_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, session INTEGER NOT NULL, ts REAL NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', client_id TEXT )
 CREATE TABLE coach_sessions ( id INTEGER PRIMARY KEY AUTOINCREMENT, started REAL NOT NULL, ended REAL, persona TEXT NOT NULL DEFAULT '', state TEXT NOT NULL )
 CREATE TABLE connection_calls ( question TEXT PRIMARY KEY, connection TEXT NOT NULL, tool TEXT NOT NULL, digest TEXT NOT NULL, created REAL NOT NULL, used REAL )
@@ -159,6 +162,7 @@ CREATE TABLE phone_calls ( id TEXT PRIMARY KEY, state TEXT NOT NULL, number TEXT
 CREATE TABLE pictures_jobs ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, model TEXT NOT NULL, title TEXT NOT NULL, asked TEXT NOT NULL, expected REAL NOT NULL, cost REAL, remote TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', artifact TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, ended REAL )
 CREATE TABLE plan_told ( night TEXT PRIMARY KEY, plan TEXT NOT NULL, teller TEXT NOT NULL )
 CREATE TABLE plan_words ( id INTEGER PRIMARY KEY, start TEXT NOT NULL, uid TEXT NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, state TEXT NOT NULL, said TEXT NOT NULL, moved REAL, until REAL NOT NULL )
+CREATE TABLE practice_days ( day TEXT PRIMARY KEY, source TEXT NOT NULL, at REAL NOT NULL )
 CREATE TABLE products ( id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name_key TEXT NOT NULL, data TEXT NOT NULL, source TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, used REAL NOT NULL )
 CREATE TABLE profile ( id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, embedding TEXT, threshold REAL )
 CREATE TABLE publish_looks ( digest TEXT PRIMARY KEY, found TEXT, at REAL NOT NULL )

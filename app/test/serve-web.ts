@@ -5,6 +5,7 @@
 // POST /fake/camera {"on": false} turns the room camera off, as if Diablo had.
 // POST /fake/practice {"at": 6} opens that question of the fake practice (6 a line said wrong, 7 its second try, 8 a whole sentence), as if
 // the ones before it were answered, -1 ends it with a recap. {"language": null} leaves the language out, as an older hub does.
+// {"sample": "new-taught"} shows a practice of test/samples (coach-*.json), null goes back to the fake questions.
 import { join } from "node:path";
 
 import { addDays } from "../src/periods";
@@ -49,7 +50,8 @@ const server = Bun.serve({
       return Response.json(hub.claude);
     }
     if (url.pathname === "/fake/practice") {
-      const { at, language } = (await req.json().catch(() => ({}))) as { at?: number; language?: object | null };
+      const { at, language, sample } = (await req.json().catch(() => ({}))) as { at?: number; language?: object | null; sample?: string | null };
+      if (sample !== undefined) hub.coach.show(sample);
       if (language !== undefined) hub.coach.language = language;
       if (typeof at === "number") hub.coach.jump(at);
       return Response.json({ at: hub.coach.at });

@@ -691,7 +691,7 @@ and on a standby when it was not kept, since the standby works nothing out. Neit
 database or counts as a try at a word, and the pitch it works out is the only thing kept (hub/parts/practice/wordtap.py). A standby serving the phone answers both.
 The card also carries `practice`, how the word stands in his practice: `{colour, days, need}` for a word he has met (`days` right
 so far, `need` the days that make it green), `{colour: "new", days: 0, need}` for one a practice line brings in, and null when
-it is in neither. `POST /v1/coach/words/add {"word", "reading", "meaning"}` puts a word that is not there into practice as a new
+it is in neither. `examples`, `audio` and `slow` are those of `GET /v1/coach/examples` (Japanese practice). `POST /v1/coach/words/add {"word", "reading", "meaning"}` puts a word that is not there into practice as a new
 word, a line of its own that new words are drawn from, and answers `{ok: true, colour}`: `new`, or the colour it has when he
 has met it already. The word must be written in the language practised now and have a meaning, else 400. A `reading` left out is
 read from the word (kana for Japanese); one that is not kana, such as kanji or Latin letters, is 400.
@@ -709,14 +709,17 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   neither right nor missed) or `missed`. `tone` is `item.tone` again. `item` is the open question without its
   answer: `kind` is `mean`, `repeat`, `say` or `answer`, with `line`, `reading` and `meaning` empty where
   they would give it away. `hear` is the language an answer is expected in, `ja-JP` or `en-US`; the `coach` of a chat reply has it too. `colour` is that of its word (`new`, `red`, `yellow`, `green`, or empty), `word` that
-  word when the line holds more, and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
+  word when the line holds more, `paint` how the line is drawn and `asked` how the `question` is (Paint, below), and `pitch` the accent of the line, null when there is none or he is to say it: a list of accent phrases
   `{moras: [[kana, 0 or 1], ...], drop}`, 1 for high, `drop` true when the voice falls after the last one. `was` is the
-  line he answered last, or null: `{id, line, reading, meaning, right, verdict, mark, said, understood, colour, before, word, small, pitch}`. `said` is his answer and
+  line he answered last, or null: `{id, line, reading, meaning, right, verdict, mark, said, understood, understood_paint, colour, before, word, small, pitch, paint, card}`. `said` is his answer and
   `understood` what it was taken for, empty when that is the same. `mark` is how it went: `right`, `corrected` (with help, so neither right nor missed),
   `wrong`, `unheard`, `open` (he did not know it), or empty. `colour` is the one his answer gave it, `before` the one it had when it was asked
   (`green`, `yellow`, `red`, `new`, or empty), `word` `{word, reading, meaning}` of its word when the line holds
-  more, and `small` the small words in it he is still learning, `[{word, does}]`. `session.last` is the last thing he said,
-  `{id, client_id, text, understood, verdict, mark}` with the id of the question he said it to. `lines` are `{id, ts, role, text, verdict, understood, client_id, persona}`,
+  more, and `small` the small words in it he is still learning, `[{word, does}]`. `card` is what is taught of its word, null for a line about none:
+  `{word, reading, meaning, colour, new, pitch, paint, audio, slow, tip, tip_paint, examples}`. `new` says he met the word here, `tip` is what to
+  remember it by when he did not know it, else empty, and `examples` are all of its sentences, as in
+  `GET /v1/coach/examples`, without any that holds the word asked next. `session.last` is the last thing he said,
+  `{id, client_id, text, understood, verdict, mark}` with the id of the question he said it to. `lines` are `{id, ts, role, text, paint, verdict, understood, client_id, persona}`,
   `persona` being whose voice said an assistant line, empty for his own.
   The outer `last` is the last session when none is open: `{id, started, ended, persona, right, missed, new, session_type, at, seconds,
   moved}`, `at` the epoch seconds it ended, `seconds` how long it ran, and `moved` the words whose colour it changed,
@@ -725,6 +728,18 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   (`better`, `closer`, `same`, `right`), empty before it; `before` the phrases of the first try. A phrase is as in `pitch`, with `his` (for each kana up to three
   `[place in it 0 to 1, height]`), `held` (seconds of each) and `off` (the kana that went wrong, from 0). `model` is the key of the line said right, or empty,
   and `take` the key of his own try the drawing is of, or empty.
+- Paint is how a Japanese text of practice is drawn: `{ruby: [[base, reading], ...], marks: [[at, end, colour], ...]}`, or null for one with no Japanese in it.
+  `ruby` is as in Furigana above, in order. A mark is a word of the text with its places in UTF-16 code units and its colour as it stands now, `green`,
+  `yellow`, `red`, or `new` for one he was never asked. Kana and kanji of a word are one mark, a set phrase of his is one word, and particles
+  and marks have none. The word of the open question has none wherever the name of its colour would answer it.
+- `GET /v1/coach/examples?word=`: `{word, paint, examples, audio, slow}`. An example is `{sentence, reading, meaning, paint, audio, slow}`, only sentences that were checked
+  (docs/voice.md, New words are taught), `[]` for a word with none yet. `audio` is the path of its recording and `slow` of the slower one, both empty for a
+  word that is not in practice. While a question is open, a sentence with the word he is to say is left out and that word has neither paint nor sound, and one with the word he is to
+  give the meaning of has an empty `meaning`.
+- `GET /v1/coach/say?text=&slow=`: a practice word, a practice line or an example as a wav, slower with `slow=1`. 404 for any other text, 502 when no
+  voice could say it.
+- `GET /v1/coach/days?days=30`: `{days: [{day, source, at}], today}`, the days he practised, oldest first. `source` is what ticked it: `session`, `card`,
+  `reminder` or `said` (docs/proactive.md, Spoken check-ins), `today` that of today or empty. A day starts at 04:00 his time.
 - `GET /v1/coach/words`: `{words: {green, yellow, red, new}, green_days}`, his words by colour (docs/voice.md, "How
   much Japanese he speaks"). Each is `{word, reading, ruby, meaning, colour, days, right, missed, last}`, the last one asked
   first. `ruby` is the word's `[base, reading]` pairs, one per kanji run and none over kana (Furigana above). `days` is on how many separate days he has been right since he last missed it, and `green_days` how many
@@ -764,7 +779,7 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
 
 A spoken `POST /v1/chat` reaches practice by itself while a question is open. The ears send `practice`, the
 id of the question it answers, and `heard`. Such a reply has `backend` `coach` and `id` null, and adds `coach` (the
-open question with its accepted answers and `ahead`, the words for a right answer and the next question,
+open question with its accepted answers and `ahead`, the words for a right answer, the lesson of a word he meets there and the next question,
 `colour`, `word` and `pitch` as above and `if_known`, true when a yes or a no is about knowing the word,
 or null when it is over), `say_parts` (what to say, line by line), `verdict`, `was` (the question just
 answered) and `quiet`, true when nothing is to be said: practice waits for him after a second silence. `coach` has
@@ -1448,10 +1463,10 @@ main conversation answers it with no brain turn and `backend: "proactive"`.
 
 `GET /v1/proactive` answers `{"enabled", "quiet_min", "choices", "last", "mail", "checkins", "checkins_last", "asks"}`,
 where `last` says why the last look did not offer, `mail` is `{"enabled", "spoken"}`, the new mail
-announcements (docs/mail.md), `checkins` is `{"meal", "github", "github_builds", "t3", "creatine"}`, the spoken check-ins' switches
+announcements (docs/mail.md), `checkins` is `{"meal", "github", "github_builds", "t3", "creatine", "practice"}`, the spoken check-ins' switches
 (docs/proactive.md, Spoken check-ins), and `checkins_last` what held them back at the last look.
 `POST /v1/proactive {"enabled", "quiet_min", "mail", "mail_spoken", "checkins", "asks"}` changes any of them and
-answers the same; `checkins` takes any of its five keys. A check-in card is answered the same way as an
+answers the same; `checkins` takes any of its six keys. A check-in card is answered the same way as an
 offer, and the chat answer names the persona that asked (`persona`), Milim for meals.
 
 `GET /v1/creatine?days=30` answers `{"answers": [{"day", "at", "answer", "reminder"}]}`, oldest first:

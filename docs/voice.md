@@ -476,6 +476,26 @@ it. It is the open question, or the one before when he has not tried the open on
 `POST /v1/coach/void`. No try is deleted: `japanese_void` lists the ones that do not count, and the word is worked out again from the rest
 (`coach.void`).
 
+**New words are taught** (hub/parts/practice/lesson.py, #1256). The first time a word comes he guesses once, right, wrong or not at
+all, and then has a short lesson before the next question: what it means when his answer did not have that told, where the voice
+falls when Open JTalk knows it, something to remember it by when he did not know it, and an example read aloud with its English. A
+wrong first guess goes straight to that, also with the tutor, where a word he has met before still gets a clue and a second go. The
+lesson is made with the question, so its audio is ready, and it never holds the word asked next. It comes once a session and marks
+nothing: his guess alone decides how the word stands. "Slower" right after it says the example again a word at a time.
+
+**Examples are checked before he sees them.** A word's card and the screens show several sentences. The everyday words have four that ship
+with the hub (practice_aids.py and practice_examples.py, their readings held to the furigana by a test). For any other word he has
+met Opus writes four in the background; the hub drops one that lacks the word, is too long or reads another way than its furigana, a
+second reader that did not write them drops what is not natural or not translated right, and only the rest is kept, in `coach_examples`.
+
+**Every word wears its colour** (hub/parts/practice/paint.py): in the question, the feedback and the examples, kanji, kana and furigana
+alike, blue or grey for new as the screen has it. The hub gives the places, so every screen agrees, and the open word has no colour wherever the colour's
+name would answer the question.
+
+**A word and its examples can be played** at two speeds (hub/parts/practice/aloud.py, `GET /v1/coach/say`). A word whose pitch is known
+comes from the accent service, which checks it, anything else from the voice of practice. The slower one is the same recording
+stretched, and each is made once and kept beside the database in `practice-audio`.
+
 **Using a word is the best proof that he has it.** The word in a sentence of his own, inflected or negated, is kept as
 `used`: its card goes up two boxes instead of one, and it weighs double in the colour, though green still takes its
 separate days. Other words he has met that he uses in it are credited too, unless they stood in the question.

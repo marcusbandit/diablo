@@ -569,6 +569,10 @@ export const S = {
     send: "Send",
     empty: "No practice yet, sir.",
     words: "Words",
+    examples: "Examples",
+    play: (text: string) => `Play ${text}`,
+    playSlower: (text: string) => `Play ${text} slowly`,
+    slower: "Slower",
     colour: { green: "Green", yellow: "Yellow", red: "Red", new: "New" },
     pitch: "Pitch pattern",
     tone: {

@@ -1,10 +1,13 @@
 /** The Japanese practice session as the hub tells it (GET /v1/coach), read into what the room draws. */
 
 import type { Pair } from "./furigana";
+import { type Colour, COLOURS, joined, type Paint, pairs, readPaint } from "./paint";
 import type { Point, Tone, TonePhrase } from "./tone";
 
+export { type Colour, COLOURS } from "./paint";
+
 export type Ask = "mean" | "repeat" | "say" | "reply";
-export type Said = { id: number; mine: boolean; text: string; verdict: string; clientId?: string | null; persona?: string };
+export type Said = { id: number; mine: boolean; text: string; verdict: string; clientId?: string | null; persona?: string; paint?: Paint | null };
 /** One accent phrase: each mora with 1 for high or 0 for low, and whether the voice falls after the last. */
 export type Phrase = { moras: [string, 0 | 1][]; drop: boolean };
 /** How well he has a word. word is the one it is about when the line holds more; pitch is null without a sure accent. */
@@ -13,9 +16,14 @@ export type Standing = { colour: Colour | null; word: string; pitch: Phrase[] | 
 /** question is what the coach says to ask it, for reading it aloud. */
 /** hear is the language the answer is expected in, left out by a hub too old to say. */
 /** reading is the kana of the line, "" when the hub does not say. */
-export type Open = { id: string; ask: Ask; big: string; small: string; question: string; reading: string; hear?: string } & Standing;
-/** The line he answered last, in the colour his answer gave its word. before is the colour it had when it was asked, null when not known. */
-export type Was = { line: string; meaning: string; right: boolean; before: Colour | null } & Standing;
+export type Open = { id: string; ask: Ask; big: string; small: string; question: string; reading: string; hear?: string; paint?: Paint | null } & Standing;
+/** A checked sentence with a word in it. audio is the hub's path of its recording and slow of the slower one, "" when there is none. */
+export type Example = { sentence: string; meaning: string; paint?: Paint | null; audio: string; slow: string };
+/** What is taught of the word he answered. first says he met it here, tip is what to remember it by, "" when there is nothing to say. */
+export type Card = { word: string; reading: string; meaning: string; colour: Colour | null; first: boolean; pitch: Phrase[] | null; paint?: Paint | null; audio: string; slow: string; tip: string; tipPaint?: Paint | null; examples: Example[] };
+/** The line he answered last, in the colour his answer gave its word. before is the colour it had when it was asked, null when not known.
+ * card is left out for a line about no word and by a hub too old to teach. */
+export type Was = { line: string; meaning: string; right: boolean; before: Colour | null; paint?: Paint | null; card?: Card } & Standing;
 /** How each question of a session went, in order. */
 export type Result = "right" | "help" | "missed";
 /** size is how many questions the session plans, null when open ended or not known. */
@@ -35,8 +43,16 @@ const obj = (v: unknown): Raw | null => (v && typeof v === "object" && !Array.is
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
-const pairs = (v: unknown): Pair[] | null =>
-  Array.isArray(v) ? v.filter((p): p is Pair => Array.isArray(p) && !!str(p[0]) && !!str(p[1])).map((p): Pair => [p[0], p[1]]) : null;
+/** The path of a recording on the hub, or "" for anything else: the token goes with it, so it may lead nowhere but there. */
+export const recording = (v: unknown) => (/^\/v1\/[^\s\\]+$/.test(str(v)) ? str(v) : "");
+/** A text's paint as a field, left out when the hub sent none. */
+const painted = (v: unknown, of: string) => {
+  const paint = readPaint(v, of);
+  return paint === undefined ? {} : { paint };
+};
+
+export const readExamples = (v: unknown): Example[] =>
+  (Array.isArray(v) ? v : []).map(obj).flatMap((x) => (x && str(x.sentence) ? [{ sentence: str(x.sentence), meaning: str(x.meaning), ...painted(x.paint, str(x.sentence)), audio: recording(x.audio), slow: recording(x.slow) }] : []));
 
 export function readPitch(v: unknown): Phrase[] | null {
   if (!Array.isArray(v) || !v.length) return null;
@@ -68,9 +84,19 @@ function tone(v: unknown): Tone | null {
 const colourOf = (v: unknown): Colour | null => COLOURS.find((c) => c === v) ?? null;
 const standing = (x: Raw): Standing => ({ colour: colourOf(x.colour), word: str(x.word), pitch: readPitch(x.pitch) });
 
+function card(v: unknown): Card | null {
+  const x = obj(v);
+  const word = str(x?.word);
+  if (!x || !word) return null;
+  const tip = readPaint(x.tip_paint, str(x.tip));
+  return { word, reading: str(x.reading), meaning: str(x.meaning), colour: colourOf(x.colour), first: x.new === true, pitch: readPitch(x.pitch), ...painted(x.paint, word), audio: recording(x.audio), slow: recording(x.slow), tip: str(x.tip), ...(tip === undefined ? {} : { tipPaint: tip }), examples: readExamples(x.examples) };
+}
+
 function was(v: unknown): Was | null {
   const x = obj(v);
-  return x && str(x.line) ? { line: str(x.line), meaning: str(x.meaning), right: x.right === true, before: colourOf(x.before), ...standing(x) } : null;
+  if (!x || !str(x.line)) return null;
+  const taught = card(x.card);
+  return { line: str(x.line), meaning: str(x.meaning), right: x.right === true, before: colourOf(x.before), ...standing(x), ...painted(x.paint, str(x.line)), ...(taught ? { card: taught } : {}) };
 }
 
 function open(v: unknown): Open | null {
@@ -81,14 +107,14 @@ function open(v: unknown): Open | null {
   const meaning = str(x.meaning);
   const big = ask === "say" ? meaning : line;
   if (!big) return null;
-  return { id: str(x.id), ask, big, small: ask === "repeat" ? meaning : "", question: str(x.question), reading: ask === "say" ? "" : str(x.reading), ...standing(x), ...(ask === "say" ? { word: "", pitch: null } : {}), ...(str(x.hear) ? { hear: str(x.hear) } : {}) };
+  return { id: str(x.id), ask, big, small: ask === "repeat" ? meaning : "", question: str(x.question), reading: ask === "say" ? "" : str(x.reading), ...standing(x), ...(ask === "say" ? { word: "", pitch: null } : {}), ...(str(x.hear) ? { hear: str(x.hear) } : {}), ...(ask === "say" ? {} : painted(x.paint, line)) };
 }
 
 function lines(v: unknown): Said[] {
   return (Array.isArray(v) ? v : [])
     .map(obj)
     .filter((x): x is Raw => !!x && !!str(x.text))
-    .map((x) => ({ id: num(x.id), mine: x.role === "user", text: str(x.text), verdict: str(x.verdict), clientId: str(x.client_id) || null, ...(str(x.persona) ? { persona: str(x.persona) } : {}) }));
+    .map((x) => ({ id: num(x.id), mine: x.role === "user", text: str(x.text), verdict: str(x.verdict), clientId: str(x.client_id) || null, ...(str(x.persona) ? { persona: str(x.persona) } : {}), ...painted(x.paint, str(x.text)) }));
 }
 
 const RESULTS: Result[] = ["right", "help", "missed"];
@@ -162,13 +188,13 @@ export function verdictOf(verdict: string): Result | null {
 
 const KANA_ONLY = /[^\u3040-\u30ff]/g;
 /** Whether the pitch steps already spell the line's reading, so furigana over it would say it twice. */
-export function stepsSpell(open: Pick<Open, "reading" | "pitch">): boolean {
-  if (!open.pitch || !open.reading) return false;
-  const steps = open.pitch.flatMap((p) => p.moras.map(([kana]) => kana)).join("");
-  return steps.replace(KANA_ONLY, "") === open.reading.replace(KANA_ONLY, "");
+export function stepsSpell(line: Pick<Open, "reading" | "pitch">): boolean {
+  if (!line.pitch || !line.reading) return false;
+  const steps = line.pitch.flatMap((p) => p.moras.map(([kana]) => kana)).join("");
+  return steps.replace(KANA_ONLY, "") === line.reading.replace(KANA_ONLY, "");
 }
 
-export type Exchange = { key: string; mine: string; verdict: string; his: string; persona?: string };
+export type Exchange = { key: string; mine: string; verdict: string; his: string; persona?: string; minePaint?: Paint | null; hisPaint?: Paint | null };
 
 /** The lines with the answer he is still saying at the end, until the hub has that very answer. */
 export function withLive(said: Said[], live: { id: string; text: string } | null): Said[] {
@@ -182,24 +208,24 @@ export function exchanges(said: Said[]): Exchange[] {
   for (const line of said) {
     const now = out[out.length - 1];
     const key = line.clientId ?? String(line.id);
-    if (line.mine) out.push({ key, mine: line.text, verdict: line.verdict, his: "" });
-    else if (now) Object.assign(now, { his: `${now.his} ${line.text}`.trim() }, line.persona ? { persona: line.persona } : {});
-    else out.push({ key, mine: "", verdict: "", his: line.text, ...(line.persona ? { persona: line.persona } : {}) });
+    if (line.mine) out.push({ key, mine: line.text, verdict: line.verdict, his: "", ...(line.paint === undefined ? {} : { minePaint: line.paint }) });
+    else if (now) {
+      const his = joined({ text: now.his, paint: now.hisPaint }, line);
+      Object.assign(now, { his: his.text }, his.paint === undefined ? {} : { hisPaint: his.paint }, line.persona ? { persona: line.persona } : {});
+    } else out.push({ key, mine: "", verdict: "", his: line.text, ...(line.persona ? { persona: line.persona } : {}), ...(line.paint === undefined ? {} : { hisPaint: line.paint }) });
   }
   return out.reverse();
 }
 
 /** Everything the wide screen's side pane draws from, as one key: it changes whenever an answer grows, gets its verdict or its
- * reply, the reply's voice changes, the score moves or a replay starts, stops or fails. */
+ * reply, the reply's voice or a word's colour changes, the score moves or a replay starts, stops or fails. */
 export function sideKeyOf(said: Exchange[], score: { right: number; missed: number } | null, replay: { key: string | null; failed: boolean }): string {
-  return JSON.stringify([said.map((x) => [x.key, x.mine, x.verdict, x.his, x.persona ?? ""]), score?.right ?? 0, score?.missed ?? 0, replay.key, replay.failed]);
+  return JSON.stringify([said.map((x) => [x.key, x.mine, x.verdict, x.his, x.persona ?? "", x.minePaint ?? null, x.hisPaint ?? null]), score?.right ?? 0, score?.missed ?? 0, replay.key, replay.failed]);
 }
 
 /** The size the open line stands in: a word large, a sentence small enough to stay on two lines. */
 export const bigSize = (text: string) => (text.length <= 5 ? 52 : text.length <= 9 ? 38 : 28);
 
-export const COLOURS = ["green", "yellow", "red", "new"] as const;
-export type Colour = (typeof COLOURS)[number];
 /** ruby is each kanji run with its reading, null from a hub too old to say. days of need is how far it is to green. */
 export type Word = { word: string; ruby: Pair[] | null; meaning: string; days: number };
 /** off is the words he last said wrong, with what it was, the newest first. */

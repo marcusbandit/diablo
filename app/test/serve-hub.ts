@@ -15,6 +15,7 @@
 // is what the next reply says, and what the app tells of a reply it read aloud is printed.
 // The hook audit's upload is taken and dropped. Hook names are invented, or with --real-names made by the
 // real hub/parts/phone/hooknames.py through this box's claude login and kept in a temporary folder.
+// POST /fake/practice {"sample": "new-taught"} shows a practice of test/samples (coach-*.json), null goes back to the fake questions.
 // --latency 120 holds every answer back that long; --history 300 puts that many turns before the newest line.
 // --write 40 writes each reply out piece by piece, one every 40 ms, so its words stream; a line with the word
 // long in it gets a long reply, and one with the word note in it is told what he is doing first.
@@ -213,6 +214,10 @@ Bun.serve({
       return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
     }
     // His take and the model line of a pitch retry, whole or one mora: a hum the phone can play, where the shared fake has a stub.
+    if (url.pathname === "/v1/coach/say" && req.headers.get("X-Diablo-Token")) {
+      console.log("practice say", url.searchParams.get("text"), url.searchParams.get("slow") ? "slow" : "");
+      return new Response(hum(), { headers: { "Content-Type": "audio/wav" } });
+    }
     const clip = url.pathname.match(/^\/v1\/coach\/(model|take)\/([^/]+)$/);
     if (clip && req.headers.get("X-Diablo-Token")) {
       const mora = url.searchParams.get("mora");
@@ -271,7 +276,8 @@ Bun.serve({
       return Response.json({ ok: true });
     }
     if (url.pathname === "/fake/practice") {
-      const { at, paused } = (await req.json().catch(() => ({}))) as { at?: number; paused?: boolean };
+      const { at, paused, sample } = (await req.json().catch(() => ({}))) as { at?: number; paused?: boolean; sample?: string | null };
+      if (sample !== undefined) hub.coach.show(sample);
       if (typeof at === "number") Object.assign(hub.coach, { on: at >= 0, at: Math.max(0, at) });
       if (typeof paused === "boolean") hub.coach.paused = paused;
       hub.push({ kind: "coach", at: Date.now() / 1000 });

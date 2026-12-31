@@ -54,7 +54,7 @@ CLOSE_MORAE = 3
 CLIP_MORAE = 3
 FAR_SOUND = 0.45
 LONG_SOUND = 8
-LONG_RIGHT = 0.9
+LONG_RIGHT = 0.89
 _POLITE = ("des", "desu", "ne", "yo")
 _VERB_END = ("mas", "des")
 PHRASE_WORDS = 3
@@ -157,6 +157,10 @@ _REPEAT = re.compile(
     r"|(?:once|one) more(?: time)?|again|what(?: did you say| was that| was it)?|pardon|come again|slower|more slowly|huh|"
     r"i did not (?:hear|catch)(?: (?:it|that|you))?|sorry)(?: (?:please|again))*$"
 )
+_SLOWER = re.compile(r"^(?:(?:sorry|um+|uh+|please|can you|could you|will you|would you|and|okay|now|once more|again) )*"
+                     r"(?:(?:say|play|repeat|read|do|hear)(?: (?:it|that|this|them|the (?:word|line|example|sentence)|that (?:one|word|line|example|sentence)))?(?: (?:again|once more))* )?"
+                     r"(?:(?:a )?(?:bit|little|lot|much) )?(?:slower|slowly|more slowly)(?: (?:please|again|this time))*$")
+_SLOWER_SAID = ("ゆっくり", "もっとゆっくり", "ゆっくりおねがいします", "もっとゆっくりおねがいします")
 _WAIT = re.compile(
     r"^(?:(?:um+|uh+|hm+|well|okay|oh) )*(?:let me think(?: about (?:it|that))?|wait(?: (?:a )?(?:second|moment|minute|sec))?|hold on|hang on|"
     r"(?:a|one|just a|give me a|give me one) (?:second|moment|minute|sec)|(?:i am )?(?:still )?thinking|i know this(?: one)?|i know that one)$"
@@ -456,6 +460,13 @@ def ends(text):
     words = plain(text, fold=False)
     patterns = (_ENDS,) if _ANOTHER_MATTER.search(words) else (_ENDS, _ENDS_PRACTICE)
     return any(not _NOT_ENDING.search(words[:found.start()]) for pattern in patterns for found in pattern.finditer(words))
+
+
+def slower(text):
+    """Whether he asks for what was just said to be said slower."""
+    if SCRIPT.search(str(text or "")):
+        return kana_only(text) in _SLOWER_SAID
+    return bool(_SLOWER.match(plain(text, fold=False)))
 
 
 def control(text):

@@ -1,0 +1,133 @@
+{
+ "word": "水",
+ "examples": [
+  {
+   "sentence": "水をください",
+   "reading": "みずをください",
+   "meaning": "",
+   "paint": {
+    "ruby": [
+     [
+      "水",
+      "みず"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      1,
+      "new"
+     ],
+     [
+      2,
+      6,
+      "new"
+     ]
+    ]
+   },
+   "audio": "/v1/coach/say?text=%E6%B0%B4%E3%82%92%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84",
+   "slow": "/v1/coach/say?text=%E6%B0%B4%E3%82%92%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84&slow=1"
+  },
+  {
+   "sentence": "水はいりません",
+   "reading": "みずはいりません",
+   "meaning": "",
+   "paint": {
+    "ruby": [
+     [
+      "水",
+      "みず"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      1,
+      "new"
+     ],
+     [
+      1,
+      7,
+      "new"
+     ]
+    ]
+   },
+   "audio": "/v1/coach/say?text=%E6%B0%B4%E3%81%AF%E3%81%84%E3%82%8A%E3%81%BE%E3%81%9B%E3%82%93",
+   "slow": "/v1/coach/say?text=%E6%B0%B4%E3%81%AF%E3%81%84%E3%82%8A%E3%81%BE%E3%81%9B%E3%82%93&slow=1"
+  },
+  {
+   "sentence": "水が飲みたいです",
+   "reading": "みずがのみたいです",
+   "meaning": "",
+   "paint": {
+    "ruby": [
+     [
+      "水",
+      "みず"
+     ],
+     [
+      "飲",
+      "の"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      1,
+      "new"
+     ],
+     [
+      2,
+      8,
+      "green"
+     ]
+    ]
+   },
+   "audio": "/v1/coach/say?text=%E6%B0%B4%E3%81%8C%E9%A3%B2%E3%81%BF%E3%81%9F%E3%81%84%E3%81%A7%E3%81%99",
+   "slow": "/v1/coach/say?text=%E6%B0%B4%E3%81%8C%E9%A3%B2%E3%81%BF%E3%81%9F%E3%81%84%E3%81%A7%E3%81%99&slow=1"
+  },
+  {
+   "sentence": "この水、飲んでもいいですか",
+   "reading": "このみず、のんでもいいですか",
+   "meaning": "",
+   "paint": {
+    "ruby": [
+     [
+      "水",
+      "みず"
+     ],
+     [
+      "飲",
+      "の"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      2,
+      "new"
+     ],
+     [
+      2,
+      3,
+      "new"
+     ],
+     [
+      4,
+      7,
+      "green"
+     ],
+     [
+      8,
+      12,
+      "new"
+     ]
+    ]
+   },
+   "audio": "/v1/coach/say?text=%E3%81%93%E3%81%AE%E6%B0%B4%E3%80%81%E9%A3%B2%E3%82%93%E3%81%A7%E3%82%82%E3%81%84%E3%81%84%E3%81%A7%E3%81%99%E3%81%8B",
+   "slow": "/v1/coach/say?text=%E3%81%93%E3%81%AE%E6%B0%B4%E3%80%81%E9%A3%B2%E3%82%93%E3%81%A7%E3%82%82%E3%81%84%E3%81%84%E3%81%A7%E3%81%99%E3%81%8B&slow=1"
+  }
+ ],
+ "audio": "/v1/coach/say?text=%E6%B0%B4",
+ "slow": "/v1/coach/say?text=%E6%B0%B4&slow=1"
+}

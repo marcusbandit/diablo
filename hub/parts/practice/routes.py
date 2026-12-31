@@ -1,17 +1,20 @@
 """Language practice, for the ears and the practice page."""
 
 import asyncio
+import logging
 import time
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from ... import furigana, parts, stt
-from . import coach, green, practice, practice_settings, wordtap
+from . import aloud, cards, coach, daily, green, practice, practice_settings, wordtap
 from . import confirmwords
 
 router = APIRouter()
+logger = logging.getLogger("diablo.hub.practice")
 
 
 class PracticeIn(BaseModel):
@@ -35,6 +38,31 @@ def coach_view():
 def coach_words():
     """His Japanese words by colour (hub/parts/practice/green.py), and on how many separate days a green one was right."""
     return {"words": coach.colour_list(), "green_days": green.days_needed(), "said": parts.ask("words said") or {}}
+
+
+@router.get("/v1/coach/days")
+def coach_days(days: int = 30):
+    """The days he practised, oldest first, each with what ticked it (hub/parts/practice/daily.py)."""
+    return {"days": daily.log(min(max(days, 1), 400)), "today": daily.done() or ""}
+
+
+@router.get("/v1/coach/examples")
+def coach_examples(word: str):
+    """The checked example sentences of a word, for its card."""
+    return cards.of(word)
+
+
+@router.get("/v1/coach/say")
+def coach_say(text: str, slow: bool = False):
+    """A practice word or one of its example sentences as a wav, or slower."""
+    try:
+        sound = aloud.wav(text, slow)
+    except Exception:
+        logger.exception("practice could not say a line")
+        raise HTTPException(status_code=502, detail="the voice failed") from None
+    if sound is None:
+        raise HTTPException(status_code=404, detail="practice has no such line")
+    return Response(content=sound, media_type="audio/wav", headers={"Cache-Control": "private, max-age=3600"})
 
 
 class PracticeWordIn(BaseModel):
@@ -166,4 +194,5 @@ class JapaneseWordIn(BaseModel):
 @router.post("/v1/japanese/word")
 def japanese_word_card(body: JapaneseWordIn):
     """The card of the word he tapped: its meaning when one is known and its pitch accent."""
-    return wordtap.card(body.surface, body.reading, body.lemma)
+    found = wordtap.card(body.surface, body.reading, body.lemma)
+    return dict(found, **cards.beside(found))

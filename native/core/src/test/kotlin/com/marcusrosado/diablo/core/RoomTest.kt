@@ -204,6 +204,52 @@ class RoomTest {
     }
 
     @Test
+    fun `a colour lands on its own letters and a reading takes the first colour under it`() {
+        val paint = paintOf(parseJson("""{"ruby":[["水飲","みずの"],["茶","ちゃ"]],"marks":[[1,2,"red"],[3,5,"green"],[5,7,"new"],[7,7,"red"],[0,1,"blue"],["0",1,"red"]]}"""))!!
+        assertEquals(listOf(Mark(1, 2, Shade.RED), Mark(3, 5, Shade.GREEN), Mark(5, 7, Shade.NEW)), paint.marks)
+        assertEquals(listOf(Over(1, 3, "みずの", Shade.RED), Over(6, 7, "ちゃ", Shade.NEW)), paint.over("、水飲んだお茶"))
+        assertEquals(listOf(null, Shade.RED, null, Shade.GREEN), (0..3).map { paint.shade(it, it + 1) })
+        assertEquals(listOf(Over(0, 1, "ちゃ", null)), Paint(listOf(Ruby("茶", "ちゃ")), emptyList()).over("茶"))
+        assertNull(paintOf(parseJson("null")))
+    }
+
+    @Test
+    fun `the word just answered brings its lesson and an older hub brings none`() {
+        val was = readCoach(json("""{"on":true,"session":{"status":"asking","item":{"id":"b","kind":"mean","line":"茶","paint":{"ruby":[["茶","ちゃ"]],"marks":[]}},"was":{"line":"水","meaning":"water","paint":{"ruby":[["水","みず"]],"marks":[[0,1,"red"]]},"card":{"word":"水","reading":"みず","meaning":"water","colour":"red","new":true,"pitch":null,"audio":"/a","slow":"/b","tip":"水 is me zoo.","tip_paint":{"ruby":[["水","みず"]],"marks":[[0,1,"red"]]},"examples":[{"sentence":"水をください","meaning":"water, please","paint":null,"audio":"/c","slow":""},{"sentence":""}]}}}}"""))!!.round!!
+        assertEquals(Paint(listOf(Ruby("茶", "ちゃ")), emptyList()), was.open!!.paint)
+        assertEquals(Mark(0, 1, Shade.RED), was.was!!.paint!!.marks.single())
+        assertEquals(Taught("水", "みず", "water", Shade.RED, true, null, null, "水 is me zoo.", Paint(listOf(Ruby("水", "みず")), listOf(Mark(0, 1, Shade.RED))), Examples(listOf(Example("水をください", "water, please", null, "/c", "")), "/a", "/b")), was.was!!.card)
+        val old = readCoach(json("""{"on":true,"session":{"status":"asking","was":{"line":"水","meaning":"water","right":true}}}"""))!!.round!!.was
+        assertEquals(Was("水", "water", true, null, null), old)
+    }
+
+    @Test
+    fun `nothing the hub left out of an open question is filled in`() {
+        fun open(kind: String) = readCoach(json("""{"on":true,"session":{"status":"asking","item":{"id":"a","kind":"$kind","line":"水","meaning":"","paint":{"ruby":[["水","みず"]],"marks":[[0,1,"new"]]}}}}"""))!!.round!!
+        assertNull(open("say").open)
+        assertEquals("", open("mean").open!!.small)
+        val say = readCoach(json("""{"on":true,"session":{"status":"asking","item":{"id":"a","kind":"say","line":"水","meaning":"water","paint":{"ruby":[["水","みず"]],"marks":[]}}}}"""))!!.round!!
+        assertNull(say.open!!.paint)
+        assertNull(say.was)
+        assertEquals(listOf(""), readExamples(json("""{"word":"水","examples":[{"sentence":"水です","meaning":""}]}""")).all.map { it.meaning })
+        assertEquals(Examples(emptyList(), "", ""), readExamples(json("""{"detail":"Not Found"}""")))
+    }
+
+    @Test
+    fun `colours follow their words when two lines are read as one`() {
+        val lines = listOf(
+            Spoken(true, "みず", "right", "c1", null, Paint(emptyList(), listOf(Mark(0, 2, Shade.GREEN)))), Spoken(false, "Just so.", "", null, null),
+            Spoken(false, "水 is water.", "", null, null, Paint(listOf(Ruby("水", "みず")), listOf(Mark(0, 1, Shade.GREEN)))), Spoken(false, "お茶?", "", null, null, Paint(listOf(Ruby("茶", "ちゃ")), listOf(Mark(0, 2, Shade.NEW)))),
+        )
+        val one = exchangesOf(lines).single()
+        assertEquals("Just so. 水 is water. お茶?", one.his)
+        assertEquals(listOf("水" to Shade.GREEN, "お茶" to Shade.NEW), one.hisPaint!!.marks.map { one.his.substring(it.at, it.end) to it.shade })
+        assertEquals(listOf("水" to "みず", "茶" to "ちゃ"), one.hisPaint!!.over(one.his).map { one.his.substring(it.at, it.end) to it.reading })
+        assertEquals(Mark(0, 2, Shade.GREEN), one.minePaint!!.marks.single())
+        assertNull(exchangesOf(lines.take(2)).single().hisPaint)
+    }
+
+    @Test
     fun `words come by colour and readings sit over their own kanji`() {
         val words = readWordList(json("""{"green_days":3,"words":{"yellow":[{"word":"水を飲む","ruby":[["水","みず"],["飲","の"]],"meaning":"drink water","days":2}]},"said":{"水":{"last":"off","problem":"flat"},"駅":{"last":"right"}}}"""))!!
         assertEquals(1, words.of(Shade.YELLOW).size)

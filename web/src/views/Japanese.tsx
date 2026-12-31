@@ -6,6 +6,7 @@ import { useToast } from "../lib/toast";
 import { howSaid, inOrder, KINDS, RIGHT } from "../lib/tone";
 import { Icon } from "../ui/Icon";
 import { ToneGraph } from "../ui/ToneGraph";
+import { WordExamples } from "./practice/WordExamples";
 
 export function Japanese() {
   const { hub } = useHub();
@@ -88,6 +89,7 @@ export function Japanese() {
             ))}
           </div>
           <div className="said-list" ref={list}>
+            <WordExamples word={word} />
             {history?.word === word
               ? [...history.said].reverse().map((line) => (
                   <section key={line.id} className="nod-card">

@@ -45,7 +45,11 @@ READINGS = {
     "一人": "ひとり",
     "二人": "ふたり",
     "大人": "おとな",
+    "私": "わたし",
+    "何時": "なんじ",
 }
+_NANI = ("が", "を", "も", "か", "に")
+_HUNGRY = ("腹", "お腹", "おなか")
 
 _lock = threading.Lock()
 _reader = None
@@ -92,13 +96,29 @@ def align(surface, reading):
     return [[part, next(groups)] for part in parts if _RUN.fullmatch(part)]
 
 
+def _said(found):
+    """How each morpheme of a line is read, where what stands beside it decides: 何 is なに before が, を, も, か and に, and a
+    stomach that 空く is すく, never あく."""
+    out = []
+    for at, morpheme in enumerate(found):
+        surface, reading = morpheme.surface(), morpheme.reading_form()
+        after = found[at + 1].surface() if at + 1 < len(found) else ""
+        if surface == "何" and after in _NANI:
+            reading = "ナニ"
+        elif surface.startswith("空") and reading.startswith("ア") and any(one.surface() in _HUNGRY for one in found[max(0, at - 3):at]):
+            reading = "ス" + reading[1:]
+        out.append(reading)
+    return out
+
+
 def _words(text):
     with _lock:
         reader = _tokenizer()
         if reader is None:
             return []
         tokenizer, mode = reader
-        return [(m.surface(), m.reading_form()) for m in tokenizer.tokenize(text, mode)]
+        found = list(tokenizer.tokenize(text, mode))
+        return list(zip([m.surface() for m in found], _said(found)))
 
 
 @lru_cache(maxsize=512)
@@ -214,6 +234,7 @@ def _cut(text):
     with _lock:
         tokenizer, mode = _tokenizer()
         found = list(tokenizer.tokenize(text, mode))
+    said = {morpheme.begin(): reading for morpheme, reading in zip(found, _said(found))}
     out, word, before = [], None, None
     for morpheme in found:
         surface, kind = morpheme.surface(), morpheme.part_of_speech()
@@ -236,10 +257,10 @@ def _cut(text):
             word["bends"] = kind[0] in _BENDS
             out.append(word)
         before = morpheme
-    return tuple(_entry(word) for word in out)
+    return tuple(_entry(word, said) for word in out)
 
 
-def _entry(word):
+def _entry(word, said):
     parts = word["parts"]
     surface = "".join(part.surface() for part in parts)
     if word["kind"] == "mark":
@@ -250,8 +271,33 @@ def _entry(word):
         lemma = lead + _lemma(stem) + ("する" if word["does"] else "")
     else:
         lemma = "".join(map(_lemma, parts))
-    reading = READINGS.get(surface) or hiragana("".join(part.reading_form() for part in parts))
+    reading = READINGS.get(surface) or hiragana("".join(said[part.begin()] for part in parts))
     return parts[0].begin(), parts[-1].end(), surface, lemma, reading, word["kind"]
+
+
+@lru_cache(maxsize=512)
+def _is_thing(surface):
+    """Whether a word is a noun or pronoun that names something, and no moment as 昨日 or まだ is."""
+    with _lock:
+        tokenizer, mode = _tokenizer()
+        found = [morpheme.part_of_speech() for morpheme in tokenizer.tokenize(surface, mode)]
+    return bool(found) and all(kind[0] in ("名詞", "代名詞", "接頭辞", "接尾辞") and kind[2] != "副詞可能" for kind in found)
+
+
+def _needed(found):
+    """The words of _cut() with はいりません or はいりますか after a noun as は and いりません or いりますか: it is what he does not
+    need or is asked about, and only a bath is entered with no particle."""
+    out = []
+    for place, entry in enumerate(found):
+        at, end, surface, lemma, _, kind = entry
+        before = out[-1] if out else None
+        if (kind == "word" and lemma == "はいる" and (surface.startswith("はいりません") or surface == "はいります" and [one[2] for one in found[place + 1:place + 2]] == ["か"]) and before and before[5] == "word" and before[1] == at
+                and not before[2].endswith("風呂") and _is_thing(before[2])):
+            out.append((at, at + 1, "は", "は", "は", "particle"))
+            out.extend((at + 1 + start, at + 1 + stop, *rest) for start, stop, *rest in _cut(surface[1:]))
+        else:
+            out.append(entry)
+    return out
 
 
 def words(text):
@@ -263,7 +309,7 @@ def words(text):
     if not _JAPANESE.search(text) or not available():
         return []
     try:
-        found = _cut(text)
+        found = _needed(_cut(text))
     except Exception:
         logger.exception("could not cut %r into words", text[:80])
         return []

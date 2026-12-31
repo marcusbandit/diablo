@@ -22,6 +22,9 @@ Column {
     readonly property int asked: (practice.info.right ?? 0) + (practice.info.missed ?? 0)
     // What the ears do not carry comes from the hub's own view of the session, once it is about this question.
     readonly property var session: practice.coach?.session?.item?.id === practice.info.id ? practice.coach.session : null
+    // The line he answered as the hub draws and teaches it, once the hub's last answer is the card's.
+    readonly property var taught: practice.was && practice.coach?.session?.was?.id === practice.was.id ? practice.coach.session.was : null
+    readonly property bool newWord: practice.taught?.card?.new === true
     readonly property var results: practice.info.results ?? practice.session?.results ?? null
     readonly property var size: practice.info.size ?? practice.session?.size ?? null
     // Whether the header has pips to show, known here so the header never waits on its own child.
@@ -148,6 +151,8 @@ Column {
         visible: text !== ""
         text: practice.question || (practice.listening ? "" : practice.info.say ?? "")
         readings: practice.listening ? null : practice.readings
+        paint: Practice.painted(practice.session?.item?.asked, practice.session?.item?.question ?? "", text, practice.listening)
+        style: practice.style
         color: practice.listening ? practice.style.text : practice.style.strong
         family: practice.style.family
         size: practice.listening ? practice.style.body : practice.style.read
@@ -176,6 +181,8 @@ Column {
             parts: practice.info.parts ?? []
             whole: true
             readings: practice.spelled ? null : practice.readings
+            paint: Practice.painted(practice.session?.item?.paint, practice.session?.item?.line ?? "", text, practice.spelled)
+            style: practice.style
             color: practice.style.strong
             family: practice.style.family
             size: oneRow.advanceWidth <= parent.width ? practice.style.display : Math.round(practice.style.display * 0.8)
@@ -259,6 +266,7 @@ Column {
         readings: practice.readings
         text: practice.was?.said ?? ""
         understood: practice.was?.understood ?? ""
+        paint: Practice.painted(practice.taught?.understood_paint, practice.taught?.understood ?? "", practice.was?.understood ?? "", false)
         mark: practice.was?.mark ?? (practice.was?.right ? "right" : "wrong")
     }
 
@@ -333,18 +341,32 @@ Column {
 
         Item {
             width: parent.width
-            height: line.height
+            height: Math.max(line.height, lineClips.visible ? lineClips.height : 0)
 
             Ruby {
                 id: line
 
-                width: parent.width - (after.visible ? after.width + 14 : 0)
+                width: parent.width - (after.visible ? after.width + 14 : 0) - (lineClips.visible ? lineClips.width + 14 : 0)
                 height: implicitHeight
                 text: practice.was?.line ?? ""
                 readings: practice.readings
+                paint: Practice.painted(practice.taught?.paint, practice.taught?.line ?? "", text, false)
+                style: practice.style
                 color: practice.style.strong
                 family: practice.style.family
-                size: practice.style.read
+                size: practice.newWord && !lesson.shown?.apart ? practice.style.display : practice.style.read
+            }
+
+            Clips {
+                id: lineClips
+
+                anchors.right: after.visible ? after.left : parent.right
+                anchors.rightMargin: after.visible ? 14 : 0
+                anchors.bottom: parent.bottom
+                style: practice.style
+                coach: practice.coach
+                audio: lesson.shown && !lesson.shown.apart ? practice.taught.card.audio ?? "" : ""
+                slow: lesson.shown && !lesson.shown.apart ? practice.taught.card.slow ?? "" : ""
             }
 
             WordColour {
@@ -381,10 +403,21 @@ Column {
         }
     }
 
+    WordLesson {
+        id: lesson
+
+        z: 2
+        width: parent.width
+        style: practice.style
+        coach: practice.coach
+        was: practice.taught
+        line: practice.was?.line ?? ""
+    }
+
     Grid {
         id: parts
 
-        readonly property var rows: Cap.parts(practice.was)
+        readonly property var rows: Cap.parts(lesson.shown?.apart && practice.was?.word?.word === lesson.shown.word.word ? Object.assign({}, practice.was, { word: null }) : practice.was)
         readonly property real rest: width - columnSpacing - children.reduce((wide, one) => Math.max(wide, one.term ? one.implicitWidth : 0), 0)
 
         width: parent.width

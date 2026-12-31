@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-import { type Cut, Cuts, type Detail, hasJapanese, Popup, readDetail } from "./lookup";
-import { engine } from "./useEngine";
+import { type Cut, Cuts, type Detail, hasJapanese, Popup, readDetail, untaught } from "./lookup";
+import { engine, useEngine } from "./useEngine";
 
 export const cuts = new Cuts((texts) => engine.japaneseWords(texts));
 export const popup = new Popup();
@@ -48,10 +48,10 @@ engine.whenWiped(() => {
 
 const keyOf = (c: Cut) => `${c.surface}\u0000${c.reading}\u0000${c.lemma}`;
 
-function lookUp(cut: Cut): Promise<Detail | null> {
-  const key = keyOf(cut);
-  const have = known.get(key);
-  if (have) return Promise.resolve(have);
+/** Asks the hub for a word as practice stands at tick. Its examples hold back what would answer the open question, so they are asked
+ * for each time and never kept. */
+function lookUp(cut: Cut, tick: number): Promise<Detail | null> {
+  const key = `${keyOf(cut)}\u0000${tick}`;
   const going = asking.get(key);
   if (going) return going;
   const call: Promise<Detail | null> = engine
@@ -59,7 +59,7 @@ function lookUp(cut: Cut): Promise<Detail | null> {
     .then((raw) => {
       if (!raw) return null;
       const detail = readDetail(raw, cut);
-      known.set(key, detail);
+      known.set(keyOf(cut), untaught(detail));
       for (const old of known.keys()) {
         if (known.size <= MAX_DETAILS) break;
         known.delete(old);
@@ -73,13 +73,14 @@ function lookUp(cut: Cut): Promise<Detail | null> {
 
 /** Keeps what is now known of a word, such as its standing once it was added to practice, for every card that opens it. */
 export function remember(cut: Cut, detail: Detail) {
-  known.set(keyOf(cut), detail);
+  known.set(keyOf(cut), untaught(detail));
   changed.forEach((fn) => fn(keyOf(cut), detail));
 }
 const changed = new Set<(key: string, detail: Detail) => void>();
 
 /** What the hub knows of a word: loading, then its reading, pitch and meaning. A word the hub cannot be asked about still has what the text gave it. */
 export function useDetail(cut: Cut): Looked {
+  const tick = useEngine((s) => s.practiceTick);
   const bare: Detail = { surface: cut.surface, reading: cut.reading, lemma: cut.lemma, meaning: null, pitch: null };
   const [got, setGot] = useState<Looked>(() => {
     const have = known.get(keyOf(cut));
@@ -93,12 +94,14 @@ export function useDetail(cut: Cut): Looked {
   }, [cut.surface, cut.reading, cut.lemma]);
   useEffect(() => {
     let live = true;
-    void lookUp(cut)
-      .then((d) => live && setGot(d ? { status: "ready", detail: d } : { status: "failed", detail: bare }))
-      .catch(() => live && setGot({ status: "failed", detail: bare }));
+    const failed = () => live && setGot((now) => (now.status === "ready" ? now : { status: "failed", detail: bare }));
+    setGot((now) => (now.detail.taught ? { ...now, detail: untaught(now.detail) } : now));
+    void lookUp(cut, tick)
+      .then((d) => (d ? live && setGot({ status: "ready", detail: d }) : failed()))
+      .catch(failed);
     return () => {
       live = false;
     };
-  }, [cut.surface, cut.reading, cut.lemma]);
+  }, [cut.surface, cut.reading, cut.lemma, tick]);
   return got;
 }

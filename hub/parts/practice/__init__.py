@@ -60,6 +60,7 @@ PART = Part(
     tables=".store:TABLES",
     upgrade=".store:upgrade",
     routes=".routes:router",
+    offers={"daily": ".daily"},
     writable=(("POST", "/v1/japanese/words"), ("POST", "/v1/japanese/word")),
     keys=("japanese", "practice"),
     replies=(Reply(".said:practised", 10),),

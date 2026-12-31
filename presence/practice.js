@@ -18,7 +18,11 @@ const WORDS = {
     playYours: "Play yours",
     playTarget: "Play model",
     playMora: "Play {kana}",
-    playMoraBoth: "Play {kana}, the target then yours"
+    playMoraBoth: "Play {kana}, the target then yours",
+    play: "Play",
+    slower: "Slower",
+    slowly: "0.7×",                      // the pace of the slower recording (hub/parts/practice/aloud.py)
+    more: "+{n}"                         // the examples of a word that stay folded away
 };
 
 function fill(text, values) {
@@ -111,4 +115,23 @@ function known(listing) {
         }
     }
     return out.sort((a, b) => b.word.length - a.word.length);
+}
+
+// The hub's drawing of a text ({ruby, marks}) when it is of the very text the card shows, else null: its places are
+// counted in that text. `spelled` leaves out the readings, for a line whose reading stands beside it.
+function painted(paint, of, text, spelled) {
+    if (!paint || !text || of !== text)
+        return null;
+    return { ruby: spelled ? [] : paint.ruby || [], marks: paint.marks || [] };
+}
+
+// What the card of the word he just answered shows, or null. A word he met for the first time shows two of
+// its examples, any other one, and the rest stay folded until `open`. `apart` is whether the line held more than the word.
+function lesson(was, line, open) {
+    const card = was && was.card;
+    if (!card || !card.word)
+        return null;
+    const examples = (card.examples || []).filter(e => e && e.sentence);
+    const shown = open ? examples : examples.slice(0, card.new ? 2 : 1);
+    return { word: card, taught: !!card.new, apart: card.word !== line, tip: card.tip || "", examples: shown, more: examples.length - shown.length };
 }

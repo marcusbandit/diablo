@@ -4,8 +4,8 @@ The owner asked on 2026-12-09: "I'd love for you to audibly ask me things from n
 today, this thing on GitHub happened, something in T3 needs your input. Make yourself useful
 without me having to call for you."
 
-Five kinds, each a switch under On his own (checkins.meal, checkins.github, checkins.github_builds, checkins.t3,
-checkins.creatine), all on but github_builds:
+Six kinds, each a switch under On his own (checkins.meal, checkins.github, checkins.github_builds, checkins.t3,
+checkins.creatine, checkins.practice), all on but github_builds:
 
     meal    Milim asks whether he has eaten from the moment meal_from gives, the earliest of three:
             the schedule, checkins.meal_grace_min minutes after the middle of when he ate on the last
@@ -45,6 +45,13 @@ checkins.creatine), all on but github_builds:
             he took it, or a yes to a creatine question from either persona (creatine_evidence). The loop
             looks for it every minute, and the ask, its reminder, meal_status and a due creatine reminder
             (POST /v1/notify and hub/parts/reminders/duereminders.py) all read it.
+    practice
+            Diablo asks whether he has done his Japanese, a must of every day like the creatine, with the same
+            day and the same real reminder after a no. The tick is practice's own
+            (hub/parts/practice/daily.py): a finished session, or his word for it. His own reminders ask first, so
+            the check-in waits until checkins.practice_from, and it does not ask while a session is open. Unlike the
+            creatine it is never left at one no: until the day is ticked it asks again checkins.practice_again_min
+            minutes after the reminder came, or after a card he left unanswered.
 
 The same loop and gate ask the rest of what waits on him, his open questions and the task cards in
 waiting, under a switch of their own (asks.desk, kind asks). hub/parts/desktop/waiting.py says which and when.
@@ -82,9 +89,9 @@ from .deskcards import CONV, KIND, OFFER_TTL_S, TOKEN_RE, pick_choice, plain, re
 
 logger = logging.getLogger(__name__)
 
-KINDS = ("meal", "github", "github_builds", "t3", "creatine")
+KINDS = ("meal", "github", "github_builds", "t3", "creatine", "practice")
 TALK_TOPIC = {"meal": "meal", "creatine": "creatine"}
-PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "github_builds": personas.DIABLO, "t3": personas.DIABLO, "creatine": personas.DIABLO}
+PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "github_builds": personas.DIABLO, "t3": personas.DIABLO, "creatine": personas.DIABLO, "practice": personas.DIABLO}
 STATE = Path(os.environ.get("DIABLO_CHECKINS_STATE") or Path.home() / ".local" / "state" / "diablo" / "checkins.json")
 CREATINE_LOG = Path(os.environ.get("DIABLO_CREATINE_LOG") or Path.home() / ".local" / "state" / "diablo" / "creatine.jsonl")
 ZONE = owner.zone()
@@ -130,9 +137,15 @@ LINES = {
     "creatine_no": "Then I shall remind you in {when}.",
     "creatine_no_again": "Very well, I will leave it with you.",
     "creatine_reminder": "Time to take your creatine.",
+    "practice": "Have you done your Japanese practice today, sir?",
+    "practice_again": "Back again, sir. Have you done your Japanese practice yet?",
+    "practice_yes": "Very good, sir.",
+    "practice_no": "Very well. I will remind you in {when}.",
+    "practice_reminder": "Time for Japanese practice, sir.",
 }
-HEADERS = {"meal": "Meals", "creatine": "Creatine"}
-LABELS = {"meal": ("Yes, I ate", "No, I haven't eaten"), "creatine": ("Yes, I took my creatine", "No, I haven't taken my creatine")}
+HEADERS = {"meal": "Meals", "creatine": "Creatine", "practice": "Japanese"}
+LABELS = {"meal": ("Yes, I ate", "No, I haven't eaten"), "creatine": ("Yes, I took my creatine", "No, I haven't taken my creatine"),
+          "practice": ("Yes, I practised", "No, I haven't practised yet")}
 
 LIGHT_CHARS = 40
 LONG_AGO_S = 36 * 3600
@@ -170,6 +183,10 @@ def config():
         "creatine": settings.is_on(settings.get("checkins.creatine")),
         "creatine_buffer_min": _number("checkins.creatine_buffer_min"),
         "creatine_remind_min": _number("checkins.creatine_remind_min", 1.0),
+        "practice": settings.is_on(settings.get("checkins.practice")),
+        "practice_from": str(settings.get("checkins.practice_from") or ""),
+        "practice_remind_min": _number("checkins.practice_remind_min", 1.0),
+        "practice_again_min": _number("checkins.practice_again_min", 10.0),
         "meal_usual": str(settings.get("checkins.meal_usual") or ""),
         "meal_grace_min": _number("checkins.meal_grace_min"),
         "meal_gap_h": _number("checkins.meal_gap_h", 1.0),
@@ -670,6 +687,48 @@ def creatine_due(record, cfg, now):
     return None
 
 
+def practice_due(record, cfg, now, going=False):
+    """Why Diablo does not ask about practice now, or None when he should. There is no last ask: only the tick ends it."""
+    record = record or {}
+    if record.get("day") != creatine_day(now) or not record.get("up_at"):
+        return "the desktop has not come up today"
+    if record.get("taken"):
+        return PRACTISED_WHY
+    if record.get("question"):
+        return "an ask is still open"
+    if going:
+        return "he is practising"
+    again = float(record.get("remind_at") or 0)
+    if again:
+        return None if now >= again else "it is not time to ask again yet"
+    begins = clock_minutes(cfg.get("practice_from"), settings.DEFAULTS["checkins.practice_from"])
+    return None if now >= creatine_day_start(now) + begins * 60 else "his own reminders come first"
+
+
+def practice_settled(now, path=None):
+    """What ticked today's practice, or None. A tick is noted in the check-in's record and takes back an ask still on the screen."""
+    from ... import questions
+
+    daily = parts.other("practice", "daily")
+    source = daily and daily.done(now)
+    if not source:
+        return None
+    out = {}
+
+    def ticked(state):
+        record = dict(state["practice"])
+        if record.get("day") != creatine_day(now) or record.get("taken"):
+            return
+        out["question"] = record.pop("question", None)
+        record.pop("remind_at", None)
+        state["practice"] = dict(record, taken=source)
+
+    update(ticked, path)
+    if out.get("question"):
+        questions.cancel(question_id=out["question"], now=now)
+    return source
+
+
 def creatine_note(entry):
     path = Path(CREATINE_LOG)
     try:
@@ -884,6 +943,13 @@ REMINDER_OPENING_RE = re.compile(
     r"^(?:Pardon the interruption\. You asked me to remind you:|The hour you named has arrived\.|"
     r"As you requested, a gentle reminder:|A word, as promised\.|This was due (?:(?:yesterday|on \w+(?: \w+)?) )?at \d\d:\d\d:)\s*")
 TAKEN_WHY = "he already told us he took it today"
+PRACTISED_WHY = "he has practised today"
+
+
+PRACTICE_NAMED = re.compile(r"\b(?:practi[cs]ed|practi[cs]e|practi[cs]ing|japanese|session|finished)\b", re.IGNORECASE)
+PRACTICE_DONE = {"yes", "yeah", "yep", "yup", "ja", "did", "done", "already", "have"}
+PRACTISED = re.compile(r"\b(?:practi[cs]ed|finished)\b", re.IGNORECASE)
+PRACTICE_PLAN = {"will", "i'll", "later", "soon", "now", "to"}
 
 
 def creatine_choice(text):
@@ -910,8 +976,8 @@ def reply_choice(question, text):
             return None
     if kind == "meal":
         return meal_choice(text)
-    if kind == "creatine":
-        picked = creatine_choice(text)
+    if kind in ("creatine", "practice"):
+        picked = creatine_choice(text) if kind == "creatine" else practice_choice(text)
         if picked is None:
             picked = creatine_snooze(question, text)
         return picked
@@ -924,6 +990,19 @@ def reply_choice(question, text):
 
 
 _snoozes = {}
+
+
+def practice_choice(text):
+    """The same for the practice card: a yes is his word that he practised, so only one that is plainly about what is done
+    counts, "finished" on its own too, never "sure" or "okay, I will"."""
+    line = str(text or "").replace("’", "'")
+    low = PRACTICE_NAMED.sub(" ", line)
+    words, picked = plain(low), creatine_choice(low)
+    if picked == 1 or PRACTICE_PLAN.intersection(words) or line.strip().endswith("?"):
+        return picked or None
+    if PRACTISED.search(line) and len(words) <= 10 and CREATINE_WORDS.issuperset(words):
+        return 0
+    return picked if PRACTICE_DONE.intersection(words) else None
 
 
 def creatine_snooze(question, text):
@@ -967,7 +1046,7 @@ _lock = threading.Lock()
 def update(change_state, path=None):
     with _lock:
         state = load(path)
-        for key in ("meal", "github", "creatine", "active"):
+        for key in ("meal", "github", "creatine", "practice", "active"):
             state.setdefault(key, {})
         state["github"].setdefault("queue", [])
         state["github"].setdefault("seen", [])
@@ -1059,6 +1138,7 @@ class Loop:
         self.last = {}
         self.failed = {}
         self.creatine_looked = 0.0
+        self.practice_looked = 0.0
         self.active_looked = 0.0
         self.eyes = deskbox.Desk()
         self.untold = []
@@ -1116,6 +1196,10 @@ class Loop:
             item = self.creatine_candidate(state, cfg, now)
             if item is not None:
                 out.append(("creatine", item))
+        if cfg["practice"]:
+            item = self.practice_candidate(state, cfg, now)
+            if item is not None:
+                out.append(("practice", item))
         if cfg["meal"]:
             last = meal_last(meal, now)
             reason = meal_due(last, meal, cfg, now, **meal_today(state, cfg, now))
@@ -1191,6 +1275,29 @@ class Loop:
             return None
         return {"reminder": bool(record.get("remind_at"))}
 
+    def practice_candidate(self, state, cfg, now):
+        """The same for his practice. A card he left unanswered is asked again later."""
+        from ... import questions, selfrestart
+
+        daily = parts.other("practice", "daily")
+        if daily is None:
+            return None
+        record = dict(state["practice"])
+        if record.get("question"):
+            gone = (questions.get(record["question"]) or {}).get("state")
+            if gone != "pending":
+                record.pop("question")
+                if gone != "answered":
+                    record["remind_at"] = now + cfg["practice_again_min"] * 60
+        ears = selfrestart.ears_view()
+        record = creatine_seen(record, ears["age"] is not None and ears["age"] <= EARS_FRESH_S, now)
+        state["practice"] = record
+        reason = practice_due(record, cfg, now, daily.going())
+        if reason is not None:
+            self.last["practice"] = reason
+            return None
+        return {"again": bool(record.get("asked_at"))}
+
     def context(self, now, need_probe, cfg=None):
         from ... import brains, character, lockguard, selfrestart, streamer
         ears = selfrestart.ears_view()
@@ -1230,6 +1337,9 @@ class Loop:
         if cfg["creatine"] and not 0 <= now - self.creatine_looked < PROBE_S:
             self.creatine_looked = now
             creatine_done(now, self.path)
+        if cfg["practice"] and not 0 <= now - self.practice_looked < PROBE_S:
+            self.practice_looked = now
+            practice_settled(now, self.path)
         if cfg["meal"] and not 0 <= now - self.active_looked < PROBE_S:
             self.watch_active(cfg, now)
         update(gather, self.path)
@@ -1275,6 +1385,8 @@ class Loop:
             return self.speak_github(kind, item, now)
         if kind == "creatine":
             return self.speak_creatine(item, now)
+        if kind == "practice":
+            return self.speak_practice(item, now)
         return self.speak_meal(item, now)
 
     def speak_creatine(self, item, now):
@@ -1295,6 +1407,24 @@ class Loop:
             state["creatine"] = record
 
         self.done(asked_creatine, now)
+        return True
+
+    def speak_practice(self, item, now):
+        if practice_settled(now, self.path):
+            self.last["practice"] = PRACTISED_WHY
+            return False
+        line = LINES["practice_again" if item.get("again") else "practice"]
+        asked = offer("practice", line, "Did you do your Japanese practice today?", {"decisions": ["yes", "no"]}, now)
+        if asked is None:
+            self.failed["practice"] = now
+            return False
+
+        def asked_practice(state):
+            record = dict(state["practice"])
+            record.pop("remind_at", None)
+            state["practice"] = dict(record, asked_at=now, question=asked["id"])
+
+        self.done(asked_practice, now)
         return True
 
     def speak_waiting(self, kind, item, now):
@@ -1369,6 +1499,8 @@ def answer(question, now=None, path=None):
         return LINES["meal_yes"] if picked == 0 else LINES["meal_no"]
     if kind == "creatine":
         return creatine_answer(picked, now, path, minutes=_snoozes.pop(question.get("id"), None))
+    if kind == "practice":
+        return practice_answer(picked, now, path, minutes=_snoozes.pop(question.get("id"), None))
     if kind in ("t3_held", "t3_look"):
         return waiting.answer(question, now)
     if kind == "t3_pick":
@@ -1431,6 +1563,43 @@ def creatine_answer(picked, now, path=None, minutes=None, again=None):
     if out["reminder"]:
         return LINES["creatine_no_again"]
     return LINES["creatine_no"].format(when=minutes_words(minutes))
+
+
+def practice_answer(picked, now, path=None, minutes=None, again=None):
+    """Ticks the day the card was asked on with a yes, or sets a real reminder after a no, every time he says one: the
+    minutes he named on, else checkins.practice_remind_min. The check-in asks again itself
+    checkins.practice_again_min after that, or in its place when no reminder could be set."""
+    daily, duereminders = parts.other("practice", "daily"), parts.other("reminders", "duereminders")
+    cfg = config()
+    minutes = minutes or cfg["practice_remind_min"]
+    made, said, wait = None, "not set", minutes
+    if picked == 1:
+        set_again = again or duereminders and duereminders.set_again
+        if set_again:
+            made, said = set_again(LINES["practice_reminder"], minutes)
+        if made is None and said.startswith("not set"):
+            logger.warning("practice: the reminder was not set (%s); asking again myself", said)
+        else:
+            wait += cfg["practice_again_min"]
+    out = {}
+
+    def closed(state):
+        record = dict(state["practice"])
+        record.pop("question", None)
+        out["day"] = record.get("day") or creatine_day(now)
+        if picked == 0:
+            record.pop("remind_at", None)
+            record["taken"] = "card"
+        else:
+            record["remind_at"] = now + wait * 60
+        state["practice"] = record
+
+    update(closed, path)
+    if picked == 0:
+        if daily:
+            daily.tick("card", now, out["day"])
+        return LINES["practice_yes"]
+    return LINES["practice_no"].format(when=minutes_words(minutes))
 
 
 def minutes_words(minutes):

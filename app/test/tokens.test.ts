@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { mood } from "../src/mood";
-import { color, speaker, state } from "../src/tokens";
+import { color, learnedInk, speaker, state } from "../src/tokens";
+import { RUBY_OPACITY } from "../src/ui/rubySize";
 
 function luminance(hex: string) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -41,6 +42,15 @@ describe("colours read", () => {
     expect(contrast(color.mineInk, color.mine)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(state.trouble, color.his)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(state.speaking, color.his)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("a practice word reads in each of its colours, and so does the dimmed reading over it", () => {
+    const over = (ink: string, bg: string) => `#${[1, 3, 5].map((i) => Math.round(parseInt(ink.slice(i, i + 2), 16) * RUBY_OPACITY + parseInt(bg.slice(i, i + 2), 16) * (1 - RUBY_OPACITY)).toString(16).padStart(2, "0")).join("")}`;
+    for (const bg of [color.bg, color.raised])
+      for (const ink of Object.values(learnedInk)) {
+        expect(contrast(ink, bg)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(over(ink, bg), bg)).toBeGreaterThanOrEqual(4.5);
+      }
   });
 
   test("each speaker's name reads on the canvas and the two tell apart", () => {

@@ -19,7 +19,7 @@ import { color, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
 import { engine, useEngine, useEngineLifecycle } from "../src/useEngine";
 import { ViewerHost } from "../src/ui/Viewer";
-import { WordPopupHost } from "../src/ui/Words";
+import { WordPopupHost } from "../src/ui/WordPopup";
 import { usePracticeSide } from "../src/practiceSide";
 import { loadDrafts } from "../src/useDraft";
 import { useTypefaces } from "../src/useTypefaces";

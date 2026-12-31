@@ -1,0 +1,365 @@
+{
+ "on": true,
+ "last": null,
+ "language": {
+  "code": "ja",
+  "name": "Japanese",
+  "pitch_standard": "Tokyo",
+  "reading_aid": "furigana"
+ },
+ "session": {
+  "id": 1,
+  "persona": "diablo",
+  "status": "asking",
+  "started": 1800000000,
+  "right": 0,
+  "missed": 2,
+  "item": {
+   "id": "bacd95d44fa4",
+   "kind": "mean",
+   "question": "You ask a colleague if the meeting room is free, and he nods saying はい. What is his answer?",
+   "asked_at": 1800000005,
+   "line": "はい",
+   "reading": "はい",
+   "paint": {
+    "ruby": [],
+    "marks": [
+     [
+      0,
+      2,
+      "new"
+     ]
+    ]
+   },
+   "asked": {
+    "ruby": [],
+    "marks": [
+     [
+      68,
+      70,
+      "new"
+     ]
+    ]
+   },
+   "meaning": "",
+   "colour": "new",
+   "word": "",
+   "pitch": null,
+   "tone": null,
+   "hear": "en-US"
+  },
+  "was": {
+   "id": "5156ff6d45c4",
+   "line": "猫",
+   "reading": "ねこ",
+   "meaning": "cat",
+   "paint": {
+    "ruby": [
+     [
+      "猫",
+      "ねこ"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      1,
+      "red"
+     ]
+    ]
+   },
+   "card": {
+    "word": "猫",
+    "reading": "ねこ",
+    "meaning": "cat",
+    "colour": "red",
+    "new": false,
+    "pitch": null,
+    "paint": {
+     "ruby": [
+      [
+       "猫",
+       "ねこ"
+      ]
+     ],
+     "marks": [
+      [
+       0,
+       1,
+       "red"
+      ]
+     ]
+    },
+    "audio": "/v1/coach/say?text=%E7%8C%AB",
+    "slow": "/v1/coach/say?text=%E7%8C%AB&slow=1",
+    "tip": "猫 sounds like neck oh, so picture a cat curled warm around your neck.",
+    "examples": [
+     {
+      "sentence": "猫が好きです",
+      "reading": "ねこがすきです",
+      "meaning": "I like cats",
+      "paint": {
+       "ruby": [
+        [
+         "猫",
+         "ねこ"
+        ],
+        [
+         "好",
+         "す"
+        ]
+       ],
+       "marks": [
+        [
+         0,
+         1,
+         "red"
+        ],
+        [
+         2,
+         6,
+         "red"
+        ]
+       ]
+      },
+      "audio": "/v1/coach/say?text=%E7%8C%AB%E3%81%8C%E5%A5%BD%E3%81%8D%E3%81%A7%E3%81%99",
+      "slow": "/v1/coach/say?text=%E7%8C%AB%E3%81%8C%E5%A5%BD%E3%81%8D%E3%81%A7%E3%81%99&slow=1"
+     },
+     {
+      "sentence": "猫はどこにいますか",
+      "reading": "ねこはどこにいますか",
+      "meaning": "where is the cat",
+      "paint": {
+       "ruby": [
+        [
+         "猫",
+         "ねこ"
+        ]
+       ],
+       "marks": [
+        [
+         0,
+         1,
+         "red"
+        ],
+        [
+         2,
+         4,
+         "new"
+        ],
+        [
+         5,
+         8,
+         "new"
+        ]
+       ]
+      },
+      "audio": "/v1/coach/say?text=%E7%8C%AB%E3%81%AF%E3%81%A9%E3%81%93%E3%81%AB%E3%81%84%E3%81%BE%E3%81%99%E3%81%8B",
+      "slow": "/v1/coach/say?text=%E7%8C%AB%E3%81%AF%E3%81%A9%E3%81%93%E3%81%AB%E3%81%84%E3%81%BE%E3%81%99%E3%81%8B&slow=1"
+     }
+    ]
+   },
+   "right": false,
+   "verdict": "wrong",
+   "mark": "wrong",
+   "said": "dog",
+   "understood": "",
+   "colour": "red",
+   "before": "red",
+   "word": null,
+   "small": [],
+   "pitch": null
+  },
+  "last": {
+   "text": "cat",
+   "understood": "",
+   "verdict": "misheard",
+   "mark": "unheard",
+   "id": "bacd95d44fa4",
+   "client_id": ""
+  },
+  "session_type": "learning",
+  "size": null,
+  "results": [
+   "missed",
+   "missed"
+  ],
+  "tone": null,
+  "lines": [
+   {
+    "id": 1,
+    "ts": 1800000000.0,
+    "role": "assistant",
+    "text": "Let's begin. Your host puts the kettle on after lunch and asks your preference. Which word means tea? Say it in Japanese.",
+    "paint": null,
+    "verdict": "",
+    "understood": "",
+    "client_id": null,
+    "persona": "diablo"
+   },
+   {
+    "id": 2,
+    "ts": 1800000005.0,
+    "role": "user",
+    "text": "fire",
+    "paint": null,
+    "verdict": "wrong",
+    "understood": "",
+    "client_id": null,
+    "persona": ""
+   },
+   {
+    "id": 3,
+    "ts": 1800000005.0,
+    "role": "assistant",
+    "text": "Not that one, 水 means water. 水 sounds like me zoo, picture me pouring cool water at the zoo. For example, 水をください, please give me water. You pass the salt across the table, and your friend smiles saying ありがとう. What does she mean?",
+    "paint": {
+     "ruby": [
+      [
+       "水",
+       "みず"
+      ],
+      [
+       "水",
+       "みず"
+      ],
+      [
+       "水",
+       "みず"
+      ]
+     ],
+     "marks": [
+      [
+       14,
+       15,
+       "red"
+      ],
+      [
+       29,
+       30,
+       "red"
+      ],
+      [
+       106,
+       107,
+       "red"
+      ],
+      [
+       108,
+       112,
+       "new"
+      ],
+      [
+       202,
+       207,
+       "new"
+      ]
+     ]
+    },
+    "verdict": "",
+    "understood": "",
+    "client_id": null,
+    "persona": "diablo"
+   },
+   {
+    "id": 4,
+    "ts": 1800000005.0,
+    "role": "user",
+    "text": "dog",
+    "paint": null,
+    "verdict": "wrong",
+    "understood": "",
+    "client_id": null,
+    "persona": ""
+   },
+   {
+    "id": 5,
+    "ts": 1800000005.0,
+    "role": "assistant",
+    "text": "Good try, but 猫 means cat. 猫 sounds like neck oh, so picture a cat curled warm around your neck. You can say, 猫が好きです, I like cats. You ask a colleague if the meeting room is free, and he nods saying はい. What is his answer?",
+    "paint": {
+     "ruby": [
+      [
+       "猫",
+       "ねこ"
+      ],
+      [
+       "猫",
+       "ねこ"
+      ],
+      [
+       "猫",
+       "ねこ"
+      ],
+      [
+       "好",
+       "す"
+      ]
+     ],
+     "marks": [
+      [
+       14,
+       15,
+       "red"
+      ],
+      [
+       27,
+       28,
+       "red"
+      ],
+      [
+       110,
+       111,
+       "red"
+      ],
+      [
+       112,
+       116,
+       "red"
+      ],
+      [
+       199,
+       201,
+       "new"
+      ]
+     ]
+    },
+    "verdict": "",
+    "understood": "",
+    "client_id": null,
+    "persona": "diablo"
+   },
+   {
+    "id": 6,
+    "ts": 1800000005.0,
+    "role": "user",
+    "text": "cat",
+    "paint": null,
+    "verdict": "misheard",
+    "understood": "",
+    "client_id": null,
+    "persona": ""
+   },
+   {
+    "id": 7,
+    "ts": 1800000005.0,
+    "role": "assistant",
+    "text": "I didn't catch that. You ask a colleague if the meeting room is free, and he nods saying はい. What is his answer?",
+    "paint": {
+     "ruby": [],
+     "marks": [
+      [
+       89,
+       91,
+       "new"
+      ]
+     ]
+    },
+    "verdict": "",
+    "understood": "",
+    "client_id": null,
+    "persona": "diablo"
+   }
+  ]
+ }
+}

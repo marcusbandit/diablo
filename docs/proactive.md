@@ -75,7 +75,7 @@ The owner asked on 2026-12-09 to be talked to, not only shown cards: "have you e
 on GitHub happened, something in T3 needs your input." hub/parts/desktop/checkins.py runs beside the goals, started
 with the hub (not on the standby), and looks every 15 seconds. Each kind has a switch under On his own
 in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.github_builds`, `checkins.t3`,
-`checkins.creatine`), all on but `checkins.github_builds`.
+`checkins.creatine`, `checkins.practice`), all on but `checkins.github_builds`.
 
 - Meals, as Milim. She asks whether he has eaten by his last real meal, when he got up and his usual time
   together (`checkins.meal_from`), from whichever of these comes first:
@@ -156,6 +156,18 @@ in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.gi
   reminder, `meal_status` (which tells both personas, whose charters forbid asking once it is taken) and a due
   reminder that asks for nothing but creatine (`POST /v1/notify`) all read that tick and stay silent. One that
   came due before the tick is settled by it: its card goes, and it is neither said nor pinged again.
+
+- Japanese practice, as Diablo, a must of every day like the creatine and with the same day from 04:00. His own reminders to practise ask
+  first, so the check-in keeps quiet until `checkins.practice_from` (15:00) and while a session is open. A no sets a real reminder
+  `checkins.practice_remind_min` (30) minutes later or after the time he names, every time, and where the creatine is left alone after a second
+  no, this is asked again `checkins.practice_again_min` (60) minutes after that reminder, or after a card he left unanswered, until the day has its
+  tick. Then all of it stops. The tick is hub/parts/practice/daily.py, kept in the table `practice_days` and read with `GET /v1/coach/days`. It is set by a
+  finished session (`session`: he answered in it and it ran to its end or he ended it; one that closed by itself needs five answers), a yes on
+  the card (`card`), done on a reminder to practise (`reminder`), and a line of his that says he practised today, or a yes when either
+  persona asked him (`said`). Any reminder that asks for practice and nothing else reads the tick: it stays silent, and one that is up goes. One
+  whose purpose is known, such as a second round, is judged by that instead (`reminders/judging.py`) and goes once he practised after it came due. The
+  gate below holds the ask while he is away, asleep or busy. Neither persona may say he practised without reading the day's log, which
+  `japanese_coach` status gives.
 
 The gate (`checkins.blockers`) is the music offer's, with two differences. Every kind needs the screen
 unlocked, the ears asleep and reporting, no turn running, no question waiting, no guests, no call and no

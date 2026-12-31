@@ -55,7 +55,7 @@ class Base(unittest.TestCase):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        for key in ("checkins.github", "checkins.creatine", "checkins.meal", "proactive.night"):
+        for key in ("checkins.github", "checkins.creatine", "checkins.practice", "checkins.meal", "proactive.night"):
             settings.set_setting(key, "off")
         self.loop = checkins.Loop(get=lambda *a: None)
 

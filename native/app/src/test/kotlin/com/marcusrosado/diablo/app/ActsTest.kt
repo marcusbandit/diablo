@@ -23,6 +23,7 @@ import com.marcusrosado.diablo.app.home.Place
 import com.marcusrosado.diablo.app.ui.S
 import com.marcusrosado.diablo.core.number
 import com.marcusrosado.diablo.core.obj
+import com.marcusrosado.diablo.core.objects
 import com.marcusrosado.diablo.core.list
 import com.marcusrosado.diablo.core.text
 import com.marcusrosado.diablo.core.texts
@@ -278,6 +279,85 @@ class ActsTest {
         rule.onNodeWithText("ありがとう").performSemanticsAction(SemanticsActions.OnClick)
         play()
         shot("one")
+    }
+
+    private fun covers(text: String) = assertTrue(rule.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
+
+    private fun Stage.word(from: String) {
+        room("/v1/coach/examples", from)
+        play()
+        rule.onAllNodesWithText(S.Learn.shades.getValue(Shade.GREEN)).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        play(500)
+        rule.onNodeWithText("ありがとう").performSemanticsAction(SemanticsActions.OnClick)
+        wait("the examples") { sees(sample(from).objects("examples").first().text("sentence")) }
+    }
+
+    @Test
+    fun aWordShowsItsExamples() = on("word", Nav(listOf(Place.JAPANESE))) {
+        wait("the words") { sees(S.Learn.last) }
+        word("examples")
+        for (one in sample("examples").objects("examples")) assertTrue(sees(one.text("sentence")) && sees(one.text("meaning")))
+        everywhere()
+    }
+
+    @Test
+    fun aRecordingThatFailedIsForgottenWithItsWord() = on("word-failed", Nav(listOf(Place.JAPANESE))) {
+        wait("the words") { sees(S.Learn.last) }
+        word("examples")
+        rule.onNodeWithContentDescription(S.Learn.playSlower("ありがとう")).performSemanticsAction(SemanticsActions.OnClick)
+        wait("the failure") { sees(S.Learn.playFailed) }
+        back()
+        rule.onNodeWithText("ありがとう").performSemanticsAction(SemanticsActions.OnClick)
+        wait("the examples") { sees("I drink tea") }
+        assertTrue(!sees(S.Learn.playFailed))
+    }
+
+    @Test
+    fun anExampleKeepsBackWhatTheHubKeepsBack() = on("word-asked", Nav(listOf(Place.JAPANESE))) {
+        wait("the words") { sees(S.Learn.last) }
+        word("examples-while-asked")
+        assertTrue(rule.onAllNodesWithText("").fetchSemanticsNodes().isEmpty())
+        for (one in sample("examples").objects("examples")) covers(one.text("meaning"))
+        shot()
+    }
+
+    @Test
+    fun aNewWordIsTaught() = on("taught", Nav(listOf(Place.JAPANESE)), { room("/v1/coach", "coach-taught") }) {
+        wait("the lesson") { sees(S.Learn.newWord) }
+        val card = sample("coach-taught").obj("session")!!.obj("was")!!.obj("card")!!
+        assertTrue(sees(card.text("tip")) && sees(card.text("meaning")))
+        assertEquals(listOf(true, true, false, false), card.objects("examples").map { sees(it.text("sentence")) || sees(it.text("meaning")) })
+        everywhere()
+        rule.onNodeWithText(S.Learn.more(2)).performSemanticsAction(SemanticsActions.OnClick)
+        play()
+        for (one in card.objects("examples")) assertTrue(sees(one.text("sentence")) && sees(one.text("meaning")))
+        shot("more")
+        val first = card.objects("examples").first()
+        for ((label, path) in listOf(S.Learn.playOne(first.text("sentence")) to first.text("audio"), S.Learn.playSlower(card.text("word")) to card.text("slow"))) {
+            rule.onNodeWithContentDescription(label).performSemanticsAction(SemanticsActions.OnClick)
+            rule.runOnIdle { assertEquals(path, diablo.lesson.voice.playing) }
+            rule.onNodeWithContentDescription(label).performSemanticsAction(SemanticsActions.OnClick)
+            rule.runOnIdle { assertNull(diablo.lesson.voice.playing) }
+        }
+    }
+
+    @Test
+    fun aKnownWordKeepsItsExamplesShort() = on("known", Nav(listOf(Place.JAPANESE)), { room("/v1/coach", "coach-known") }) {
+        wait("the answered line") { sees("I like cats") }
+        assertTrue(!sees(S.Learn.newWord) && !sees("where is the cat"))
+        everywhere()
+        rule.onNodeWithText(S.Learn.more(1)).performSemanticsAction(SemanticsActions.OnClick)
+        play()
+        assertTrue(sees("where is the cat"))
+        shot("more")
+    }
+
+    @Test
+    fun anOpenQuestionGivesNothingAway() = on("new-asked", Nav(listOf(Place.JAPANESE)), { room("/v1/coach", "coach-new-asked") }) {
+        wait("the question") { sees("水") }
+        for (told in listOf("water", "水をください", "me zoo")) covers(told)
+        assertTrue(!sees(S.Learn.newWord))
+        everywhere()
     }
 
     @Test

@@ -1,7 +1,7 @@
 /** Words in Japanese text the app can open: where they are, and what the hub knows of one. */
 
 import type { Piece } from "./furigana";
-import { type Colour, COLOURS, readPitch, type Phrase } from "./practice";
+import { type Colour, COLOURS, type Example, readExamples, readPitch, recording, type Phrase } from "./practice";
 
 export type CutKind = "word" | "particle" | "mark";
 /** One word of a text, at and end counted in the code units a JavaScript string counts. */
@@ -9,8 +9,10 @@ export type Cut = { at: number; end: number; surface: string; lemma: string; rea
 /** Where a word stands in his practice: its colour and how many of the days to green it has. */
 export type Standing = { colour: Colour; days: number; need: number };
 /** What is known of a word when it is opened. meaning and pitch are null when the hub does not know them; practice is null
- * when the word is not one of his, and left out by a hub too old to say. */
-export type Detail = { surface: string; reading: string; lemma: string; meaning: string | null; pitch: Phrase[] | null; practice?: Standing | null };
+ * when the word is not one of his, and left out by a hub too old to say. taught is what the hub teaches the word with as practice
+ * stands now: its examples, and its recording at two speeds. */
+export type Detail = { surface: string; reading: string; lemma: string; meaning: string | null; pitch: Phrase[] | null; practice?: Standing | null; taught?: Taught };
+export type Taught = { examples: Example[]; audio: string; slow: string };
 
 const JAPANESE = /[぀-ヿ㐀-䶿一-鿿豈-﫿ｦ-ﾟ々]/;
 export const hasJapanese = (text: string) => JAPANESE.test(text);
@@ -43,7 +45,15 @@ export function readDetail(v: unknown, of: Cut): Detail {
   const meaning = str(x?.meaning).trim();
   const out: Detail = { surface: of.surface, reading: str(x?.reading) || of.reading, lemma: of.lemma, meaning: meaning || null, pitch: readPitch(x?.pitch) };
   if (x && "practice" in x) out.practice = readStanding(x.practice);
+  const taught = { examples: readExamples(x?.examples), audio: recording(x?.audio), slow: recording(x?.slow) };
+  if (taught.examples.length || taught.audio) out.taught = taught;
   return out;
+}
+
+/** A word without what it is taught with, which holds only for the moment it was asked for. */
+export function untaught(detail: Detail): Detail {
+  const { taught: _, ...rest } = detail;
+  return rest;
 }
 
 function readStanding(v: unknown): Standing | null {
@@ -83,7 +93,7 @@ export function splitPieces(pieces: Piece[], cuts: Cut[] | null): Group[] {
       let to = piece.text.length;
       const edge = cut ? cut.end : words.find((c) => c.at > at + from)?.at;
       if (edge != null && edge - at < to) to = edge - at;
-      push(cut, { text: piece.text.slice(from, to) });
+      push(cut, { ...piece, text: piece.text.slice(from, to) });
       from = to;
     }
     at += piece.text.length;

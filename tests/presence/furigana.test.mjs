@@ -98,7 +98,7 @@ test("each line of a plain text is its own paragraph and pairs run on across the
 test("Markdown keeps bold, links and lists, with ruby inside them", () => {
     const rows = furi.layout("**今日**は [天気](https://example.com)\n\n- 雨です", [["今日", "きょう"], ["天気", "てんき"], ["雨", "あめ"]], true);
     assert.equal(rows.length, 3);
-    assert.deepEqual(rows[0][0].pieces[0], { text: "今日", ruby: "きょう", open: false, bold: true, italic: false, code: false, link: "", hit: -1 });
+    assert.deepEqual(rows[0][0].pieces[0], { text: "今日", ruby: "きょう", open: false, bold: true, italic: false, code: false, link: "", hit: -1, ink: "" });
     assert.equal(rows[0].find(u => u.pieces[0].ruby === "てんき").pieces[0].link, "https://example.com");
     assert.deepEqual(rows[1], []);
     assert.deepEqual(flat(rows[2]), ["• ", "雨(あめ)", "で", "す"]);
@@ -147,3 +147,15 @@ test("his practice words are marked where they stand and held together", () => {
   assert.ok(furi.layout("天気", [["天気", "てんき"]], false, null, false, null)[0][0].pieces.every(p => p.hit === -1));
 });
 
+
+test("every word takes the colour the hub gave it, kanji, reading and ending alike", () => {
+  const inks = (text, pairs, marks, markdown) => furi.layout(text, pairs, markdown, null, false, null, marks).flat()
+    .flatMap(u => u.pieces).filter(p => p.ink).map(p => [p.text, p.ruby, p.ink]);
+  assert.deepEqual(inks("猫が好きです", [["猫", "ねこ"], ["好", "す"]], [[0, 1, "red"], [2, 6, "green"]]),
+    [["猫", "ねこ", "red"], ["好", "す", "green"], ["き", "", "green"], ["で", "", "green"], ["す", "", "green"]]);
+  assert.deepEqual(inks("今日中に", [["今日中", "きょうじゅう"]], [[2, 3, "new"]]), [["今日中", "きょうじゅう", "new"]]);
+  assert.deepEqual(inks("Say it.\n水 now", [["水", "みず"]], [[8, 9, "yellow"]]), [["水", "みず", "yellow"]]);
+  assert.deepEqual(inks("😀猫", [["猫", "ねこ"]], [[2, 3, "new"]]), [["猫", "ねこ", "new"]]);
+  assert.deepEqual(inks("**猫**", [["猫", "ねこ"]], [[2, 3, "new"]], true), []);
+  assert.deepEqual(inks("猫", [["猫", "ねこ"]], undefined), []);
+});

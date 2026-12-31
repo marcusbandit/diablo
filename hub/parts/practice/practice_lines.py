@@ -122,6 +122,14 @@ HINT = {
     answers.REPLY: ("It asks, {meaning}.",),
 }
 EXAMPLE = ("For example, {sentence}, {translation}.", "You can say, {sentence}, {translation}.", "In a sentence, {sentence}, {translation}.")
+NEW_WORD = ("{line} means {meaning}.", "{line}. That means {meaning}.", "In English, {line} means {meaning}.")
+MELODY = {
+    "flat": ("{line} starts low, goes up, and stays up.", "Start {line} low, rise after the first beat, and stay up."),
+    "first": ("{line} starts high and drops right after {mora}.", "Start {line} high on {mora}, then let your voice drop."),
+    "middle": ("{line} goes up and drops after {mora}.", "In {line}, lift your voice, then drop it after {mora}."),
+    "last": ("{line} goes up to the end, and the next word drops.", "Start {line} low, go up to the end, then drop on the next word."),
+}
+SLOWER = ("Slowly, {sentence}.", "Once more, slowly. {sentence}.", "A little slower. {sentence}.")
 EXAMPLE_OPEN = ("Here it is in a sentence, {sentence}.", "Listen to this sentence, {sentence}.", "Try hearing it here, {sentence}.")
 EXAMPLE_ENGLISH = ("Picture saying, {translation}.", "In a sentence, {translation}.")
 TRY_AGAIN = ("Not quite.", "Not that one.", "That's not it.")

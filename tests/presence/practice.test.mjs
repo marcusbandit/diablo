@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../presence/practice.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const practice = new Function(`${source}; return { WORDS, fill, title, targetName, colourName, moved, pips, pipTip, hasPips, moraIndex, moraPaths, moraTip, known };`)();
+const practice = new Function(`${source}; return { WORDS, fill, title, targetName, colourName, moved, pips, pipTip, hasPips, moraIndex, moraPaths, moraTip, known, painted, lesson };`)();
 
 test("the title and the target line come from the language's profile, and read as before without one", () => {
   assert.equal(practice.title({ name: "Spanish" }, "Japanese"), "Spanish");
@@ -75,4 +75,25 @@ test("a header with no room left still shows one pip, never the whole session", 
 test("a practice word of two kana is not underlined inside longer words", () => {
   const got = practice.known({ words: { green: [{ word: "いい", meaning: "good" }, { word: "ありがとう", meaning: "thanks" }] } });
   assert.deepEqual(got.map(w => w.word), ["ありがとう"]);
+});
+
+test("a drawing of the hub is only used on the text it was made of", () => {
+  const paint = { ruby: [["水", "みず"]], marks: [[0, 1, "new"]] };
+  assert.deepEqual(practice.painted(paint, "水", "水", false), paint);
+  assert.deepEqual(practice.painted(paint, "水", "水", true), { ruby: [], marks: [[0, 1, "new"]] });
+  assert.equal(practice.painted(paint, "水", "お水", false), null);
+  assert.equal(practice.painted(null, "水", "水", false), null);
+  assert.equal(practice.painted(paint, "", "", false), null);
+});
+
+test("a new word shows two examples, one he has met shows one, the rest once it is opened", () => {
+  const examples = [{ sentence: "水をください" }, { sentence: "水はいりません" }, { sentence: "水が好きです" }, { sentence: "" }];
+  const card = { word: "水", new: true, tip: "me zoo", examples };
+  const fresh = practice.lesson({ card }, "水", false);
+  assert.deepEqual([fresh.taught, fresh.apart, fresh.tip, fresh.examples.length, fresh.more], [true, false, "me zoo", 2, 1]);
+  const met = practice.lesson({ card: { ...card, new: false } }, "水を飲みます", false);
+  assert.deepEqual([met.taught, met.apart, met.examples.length, met.more], [false, true, 1, 2]);
+  assert.equal(practice.lesson({ card: { ...card, new: false } }, "水", true).examples.length, 3);
+  for (const was of [null, {}, { card: null }, { card: { word: "" } }])
+    assert.equal(practice.lesson(was, "水", false), null);
 });

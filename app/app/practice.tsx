@@ -16,19 +16,21 @@ import { confirmed } from "../src/confirm";
 import { effective, GRACE_MS, toSay } from "../src/practiceIO";
 import { ears } from "../src/practiceVoice";
 import type { Spoken } from "../src/practiceVoice.types";
-import { bigSize, changed, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Last, pips, type Practice, readPractice, readWords, type Result, type Session, shares, sideKeyOf, type Standing, stepsSpell, verdictOf, type Was, withLive, type Word, type Words } from "../src/practice";
+import { bigSize, type Card, changed, type Colour, COLOURS, type Exchange, exchanges, firstColour, type Last, pips, type Practice, readPractice, readWords, type Result, type Session, shares, sideKeyOf, type Standing, stepsSpell, verdictOf, type Was, withLive, type Word, type Words } from "../src/practice";
 import { askAbout, askLabel, roomTitle, targetLabel } from "../src/practiceLabels";
 import { keyDown, spaceUp, targetOf } from "../src/practiceKeys";
+import { rubySpells } from "../src/paint";
 import { practiceSide } from "../src/practiceSide";
 import { clock, dayLabel } from "../src/days";
 import { S } from "../src/strings";
-import { color, font, learned, radius, space, state, tone, type } from "../src/tokens";
+import { color, font, learned, learnedInk, radius, space, state, tone, type } from "../src/tokens";
 import { RubyText } from "../src/ui/Markdown";
 import type { Tone } from "../src/tone";
 import { PitchSteps } from "../src/ui/PitchSteps";
 import { ToneGraph, toneKey, type TonePlay } from "../src/ui/ToneGraph";
 import { Question, Sliders } from "../src/ui/Icon";
 import { Tip } from "../src/ui/Tip";
+import { ClipButtons, type Clips, CouldNot, Examples, wouldNot } from "../src/ui/Examples";
 import { MarkWords } from "../src/ui/Words";
 import { useAnswerMic } from "../src/useAnswerMic";
 import { useAppActive, useAutoMic } from "../src/useAutoMic";
@@ -46,7 +48,6 @@ import { useReplay } from "../src/useReplay";
 
 const T = S.practice;
 const DOT: Record<Colour, string> = { ...learned, new: color.dim };
-const INK: Record<Colour, string> = { ...learned, new: color.sub };
 /** How each question went, in the learned colours: right green, with help yellow, missed red. */
 const RESULT: Record<Result, string> = { right: learned.green, help: learned.yellow, missed: learned.red };
 const OFF_SHOWN = 6;
@@ -134,8 +135,8 @@ function ColourMark({ of: { colour, word } }: { of: Standing }) {
   if (!colour) return null;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space(1.5) }}>
-      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: INK[colour] }} />
-      <Text style={{ color: INK[colour], fontFamily: font.heavy, ...type.sub }}>{T.colour[colour]}</Text>
+      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: learnedInk[colour] }} />
+      <Text style={{ color: learnedInk[colour], fontFamily: font.heavy, ...type.sub }}>{T.colour[colour]}</Text>
       {word ? <Text style={{ color: color.sub, fontFamily: font.medium, ...type.sub }}>{word}</Text> : null}
     </View>
   );
@@ -149,50 +150,89 @@ function ChangeChip({ from, to, big }: { from: Colour; to: Colour; big?: boolean
   return (
     <Tip tip={said} tint={false} style={{ alignSelf: "flex-start" }}>
       <View accessible accessibilityLabel={said} style={{ height: tall, flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(3), borderRadius: tall / 2, overflow: "hidden" }}>
-        <Svg style={{ position: "absolute", left: 0, top: 0 }} width="100%" height="100%">
-          <Defs>
-            <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor={DOT[from]} stopOpacity={0.22} />
-              <Stop offset="1" stopColor={DOT[to]} stopOpacity={0.34} />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${id})`} />
-        </Svg>
+        <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }}>
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" stopColor={DOT[from]} stopOpacity={0.22} />
+                <Stop offset="1" stopColor={DOT[to]} stopOpacity={0.34} />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${id})`} />
+          </Svg>
+        </View>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: DOT[from] }} />
-        <Text style={{ color: INK[from], fontFamily: font.medium, ...(big ? type.body : type.sub) }}>{T.colour[from]}</Text>
+        <Text style={{ color: learnedInk[from], fontFamily: font.medium, ...(big ? type.body : type.sub) }}>{T.colour[from]}</Text>
         <Svg width={16} height={12} viewBox="0 0 16 12">
           <Path d="M1 6h13M9.5 1.5 14 6l-4.5 4.5" stroke={color.text} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" fill="none" />
         </Svg>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: DOT[to] }} />
-        <Text style={{ color: INK[to], fontFamily: font.heavy, ...(big ? type.body : type.sub) }}>{T.colour[to]}</Text>
+        <Text style={{ color: learnedInk[to], fontFamily: font.heavy, ...(big ? type.body : type.sub) }}>{T.colour[to]}</Text>
       </View>
     </Tip>
   );
 }
 
-const ink = ({ colour }: Standing) => (colour ? INK[colour] : color.sub);
+const ink = ({ colour }: Standing) => (colour ? learnedInk[colour] : color.sub);
 
 /** How he said a line, as a card of its own once it is no longer the question. */
 function Told({ tone, target, play }: { tone: Tone; target: string; play?: TonePlay }) {
   return (
     <View style={{ gap: space(3), padding: space(5), borderRadius: radius.card, backgroundColor: color.raised }}>
       <RubyText text={`${tone.line}  ${tone.meaning}`} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
-      <ToneGraph tone={tone} ink={tone.colour ? INK[tone.colour] : color.sub} target={target} play={play} />
+      <ToneGraph tone={tone} ink={tone.colour ? learnedInk[tone.colour] : color.sub} target={target} play={play} />
+    </View>
+  );
+}
+
+/** A word he just met, taught: how it is written, read, said and used, and what to remember it by. */
+function Lesson({ was, card, clips }: { was: Was; card: Card; clips: Clips | null }) {
+  const [room, setRoom] = useState(0);
+  const move = changed(was);
+  const size = bigSize(card.word);
+  const reading = card.reading !== card.word && !stepsSpell(card) && !rubySpells(card.word, card.paint, card.reading) ? card.reading : "";
+  return (
+    <View style={{ borderRadius: radius.card, backgroundColor: color.raised }}>
+      {card.colour ? <View style={{ height: 6, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, backgroundColor: DOT[card.colour] }} /> : null}
+      <View style={{ gap: space(4), padding: space(5), paddingTop: card.colour ? space(3.5) : space(5) }}>
+        {move ? <ChangeChip from={move.from} to={move.to} /> : <ColourMark of={was} />}
+        {was.line !== card.word ? <RubyText text={`${was.line}  ${was.meaning}`} paint={was.paint} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} /> : null}
+        <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ gap: space(1) }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space(3), rowGap: space(2) }}>
+            <View style={{ flexShrink: 1, minWidth: 0 }}>
+              <RubyText text={card.word} paint={card.paint} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
+            </View>
+            {clips ? <ClipButtons text={card.word} of={card} clips={clips} /> : null}
+          </View>
+          {wouldNot(card, clips) ? <CouldNot /> : null}
+          {reading ? <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{reading}</Text> : null}
+          {card.meaning ? <Text style={{ color: color.text, fontFamily: font.medium, ...type.title }}>{card.meaning}</Text> : null}
+        </View>
+        {card.pitch ? <PitchSteps phrases={card.pitch} ink={card.colour ? learnedInk[card.colour] : color.sub} label={T.pitch} room={room} /> : null}
+        {card.tip ? <RubyText text={card.tip} paint={card.tipPaint} style={{ color: color.text, fontFamily: font.regular, ...type.body }} /> : null}
+        {card.examples.length ? (
+          <View style={{ gap: space(2), paddingTop: space(4), borderTopWidth: 1, borderTopColor: color.line }}>
+            <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{T.examples}</Text>
+            <Examples list={card.examples} clips={clips} few={2} />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 /** The line he answered last: its colour change when it moved, else its colour, with a rule for how it went. */
-function Before({ was }: { was: Was }) {
+function Before({ was, clips }: { was: Was; clips: Clips | null }) {
   const [room, setRoom] = useState(0);
   const move = changed(was);
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ gap: space(2), paddingLeft: space(3), borderLeftWidth: 3, borderLeftColor: was.right ? learned.green : learned.red }}>
       <View style={{ flexShrink: 1, minWidth: 0 }}>
-        <RubyText text={`${was.line}  ${was.meaning}`} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
+        <RubyText text={`${was.line}  ${was.meaning}`} paint={was.paint} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} />
       </View>
       {move ? <ChangeChip from={move.from} to={move.to} big /> : <ColourMark of={was} />}
       {was.pitch ? <PitchSteps phrases={was.pitch} ink={ink(was)} label={T.pitch} room={room} size={14} /> : null}
+      {was.card ? <Examples list={was.card.examples} clips={clips} few={1} /> : null}
     </View>
   );
 }
@@ -204,11 +244,11 @@ function Row({ x, replay }: { x: Exchange; replay: ReactNode }) {
     <Tip tip={how ? T.result[how] : null} tint={false} style={({ hovered }) => ({ flexDirection: "row", gap: space(3), paddingVertical: space(3), borderBottomWidth: 1, borderBottomColor: color.line, backgroundColor: hovered ? color.surface : "transparent" })}>
       <View style={{ width: 3, borderRadius: 1.5, backgroundColor: how ? RESULT[how] : "transparent" }} />
       <View style={{ flex: 1, minWidth: 0, gap: space(1) }}>
-        {x.mine ? <RubyText text={x.mine} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} /> : null}
+        {x.mine ? <RubyText text={x.mine} paint={x.minePaint} style={{ color: color.sub, fontFamily: font.medium, ...type.body }} /> : null}
         {x.his ? (
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space(2) }}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <RubyText text={x.his} style={{ color: color.text, fontFamily: font.regular, ...type.chat }} />
+              <RubyText text={x.his} paint={x.hisPaint} style={{ color: color.text, fontFamily: font.regular, ...type.chat }} />
             </View>
             <View style={{ marginTop: -space(2.5), marginBottom: -space(2), marginRight: -space(2) }}>{replay}</View>
           </View>
@@ -585,6 +625,7 @@ export default function PracticeRoom() {
     can.say && (tone.take || tone.model)
       ? { playing: replaying ? replay.key : null, play: (which, mora) => replay.sound(toneKey(tone, which, mora), () => ears.clip(which, which === "take" ? tone.take : tone.model, mora)) }
       : undefined;
+  const clips: Clips | null = can.say ? { playing: replaying ? replay.key : null, failed: replay.failed ? replay.key : null, play: (path) => replay.sound(path, () => ears.recording(path)) } : null;
   const plainBig = open ? stepsSpell(open) && !again : false;
   const transcript = on && said.length > 0 ? <Transcript said={said} right={on.right} missed={on.missed} replay={(x) => replayButton(x.key, x.his, x.persona, true)} /> : null;
   // Wide, a session takes both halves: the question on the left, what was said on the right in the place of the chat. A question
@@ -693,7 +734,7 @@ export default function PracticeRoom() {
                   </View>
                   <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: space(5), rowGap: space(3) }}>
                     <View style={{ flexShrink: 1, minWidth: 0 }}>
-                      <RubyText text={open.big} known={plainBig ? [] : undefined} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
+                      <RubyText text={open.big} known={plainBig ? [] : undefined} paint={open.paint} style={{ color: color.text, fontFamily: font.medium, fontSize: size, lineHeight: Math.round(size * 1.3) }} />
                     </View>
                     {open.pitch && !again ? (
                       <View style={{ flexShrink: 1, paddingBottom: space(2) }}>
@@ -716,7 +757,7 @@ export default function PracticeRoom() {
                 </View>
               ) : null}
               {on?.tone?.result ? <Told tone={on.tone} target={target} play={tonePlay(on.tone)} /> : null}
-              {on?.was ? <Before was={on.was} /> : null}
+              {on?.was?.card?.first ? <Lesson key={`${on.id} ${on.results.length}`} was={on.was} card={on.was.card} clips={clips} /> : on?.was ? <Before key={`${on.id} ${on.results.length}`} was={on.was} clips={clips} /> : null}
               {on && !open && !on.asking ? (
                 <View style={{ flexDirection: "row" }}>
                   <Button label={T.resume} strong onPress={() => void start()} disabled={busy} />

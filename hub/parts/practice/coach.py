@@ -36,7 +36,7 @@ import time
 from ... import db, furigana, owner, romaji, settings
 from . import language as languages
 from . import japanese
-from . import asking, green, practice_words
+from . import asking, daily, green, practice_words
 from . import store
 
 logger = logging.getLogger("diablo.hub.coach")
@@ -622,7 +622,8 @@ def status(get=settings.get, now=None):
     held = cards()
     count = counts(now, held)
     return (f"coach mode {'on' if coaching(get) else 'off'}, {count['words']} words practised: {count['green']} green, "
-            f"{count['yellow']} yellow, {count['red']} red; {count['said']} he can say himself, {count['due']} due again. " + words_note(now, held))
+            f"{count['yellow']} yellow, {count['red']} red; {count['said']} he can say himself, {count['due']} due again. " + words_note(now, held)
+            + " " + daily.told(now))
 
 
 def tool(arguments, get=settings.get, put=settings.set_setting, now=None):
@@ -666,7 +667,7 @@ def tool(arguments, get=settings.get, put=settings.set_setting, now=None):
 TOOLS = owner.fill_all([
     {
         "name": "japanese_coach",
-        "description": "Coach mode, {owner}'s spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question: practice asks by itself. words tells which of his words are green (learned), yellow (nearly), red (missed or just met) or new, all or one colour, or with word the colour of that one, in Japanese, romaji or English. status says if it is on, words per colour and which are due. mark records words checked outside practice: right true when he understood one (how heard) or said it right (how said), false when he missed it, with its reading in hiragana and its English meaning. void takes back the last miss, or word's, if its question made no sense.",
+        "description": "Coach mode, {owner}'s spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question: practice asks by itself. words tells which of his words are green (learned), yellow (nearly), red (missed or just met) or new, all or one colour, or with word the colour of that one, in Japanese, romaji or English. status says if it is on, words per colour, which are due and if he practised today. mark records words checked outside practice: right true when he understood one (how heard) or said it right (how said), false when he missed it, with its reading in hiragana and its English meaning. void takes back the last miss, or word's, if its question made no sense.",
         "inputSchema": {
             "type": "object",
             "properties": {

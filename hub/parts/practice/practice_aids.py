@@ -89,7 +89,7 @@ ROWS = (
     ("まずい", "このお茶はまずいです", "this tea tastes bad", "まずい sounds like mud zoo, like muddy zoo water that tastes bad."),
     ("この", "この店が好きです", "I like this shop", "この sounds like cone, pointing right at this ice cream cone."),
     ("ですね", "寒いですね", "it is cold, isn't it", "ですね ends a statement warmly, inviting agreement like saying it is, isn't it."),
-    ("行きます", "今、駅へ行きます", "I'm going to the station now", "行きます turns 行く into polite speech, saying I go or I'm going."),
+    ("行きます", "今から駅へ行きます", "I'm going to the station now", "行きます turns 行く into polite speech, saying I go or I'm going."),
     ("わかりません", "すみません、わかりません", "excuse me, I don't understand", "わかりません is the polite negative of understanding, saying I don't understand."),
     ("どこですか", "学校はどこですか", "where is the school", "どこですか adds the polite question ending to どこ, asking where is it."),
     ("トイレ", "トイレはどこですか", "where is the toilet", "トイレ comes directly from the English word toilet, shortened to three brisk beats."),

@@ -8,11 +8,13 @@ import "typeover.js" as Over
 // a reading, so the lines stay evenly spaced. `used` is how wide they came out. `marked` underlines one word, for the captions,
 // counted in `parts` when they are given. `whole` breaks a row only between `parts`, never inside one. `practised`
 // underlines his practice words (Furigana.qml, `practiceWords`) in their learned colour, with the meaning on hover.
+// `paint` is a practice text as the hub draws it, {ruby, marks}: its own readings, and every word in the colour he has it.
 Item {
     id: ruby
 
     property string text: ""
     property var readings: null
+    property var paint: null
     property bool markdown: false
     property bool plain: true
     property color color: "white"
@@ -34,13 +36,15 @@ Item {
     property string markup: ""
     property bool arriving: false
 
-    readonly property var pairs: ruby.readings ? ruby.readings.got(ruby.text, ruby.readings.version) : null
-    readonly property bool lit: !!ruby.pairs && ruby.pairs.length > 0
+    readonly property var pairs: ruby.paint ? ruby.paint.ruby : ruby.readings ? ruby.readings.got(ruby.text, ruby.readings.version) : null
+    readonly property var marks: ruby.paint?.marks ?? []
+    readonly property bool read: !!ruby.pairs && ruby.pairs.length > 0
+    readonly property bool lit: ruby.read || ruby.marks.length > 0
     readonly property var known: ruby.practised && ruby.style && ruby.readings ? ruby.readings.practiceWords ?? null : null
-    readonly property var rows: ruby.lit ? Furi.layout(ruby.text, ruby.pairs, ruby.markdown, ruby.parts, ruby.whole, ruby.known) : []
-    readonly property var inks: ruby.style ? ({ green: ruby.style.ok, yellow: ruby.style.warn, red: ruby.style.fail }) : ({})
+    readonly property var rows: ruby.lit ? Furi.layout(ruby.text, ruby.pairs, ruby.markdown, ruby.parts, ruby.whole, ruby.known, ruby.marks) : []
+    readonly property var inks: ruby.style ? ({ green: ruby.style.ok, yellow: ruby.style.warn, red: ruby.style.fail, new: ruby.style.fresh }) : ({})
     readonly property int rubySize: Math.max(9, Math.round(ruby.size * 0.55))
-    readonly property real band: Math.ceil(over.ascent + over.descent * 0.4)
+    readonly property real band: ruby.read ? Math.ceil(over.ascent + over.descent * 0.4) : 0
     readonly property real lineHeight: Math.ceil(under.height * 1.06)
 
     property real widest: 0
@@ -115,7 +119,7 @@ Item {
         id: settle
 
         interval: 250
-        onTriggered: if (ruby.readings && !ruby.arriving)
+        onTriggered: if (ruby.readings && !ruby.paint && !ruby.arriving)
             ruby.readings.want(ruby.text)
     }
 
@@ -215,7 +219,7 @@ Item {
                                         y: ruby.band - over.descent * 0.4 - reading.baselineOffset
                                         text: piece.modelData.ruby
                                         color: base.color
-                                        opacity: 0.72
+                                        opacity: piece.modelData.ink !== "" ? 1 : 0.72
                                         font.family: ruby.family
                                         font.pixelSize: ruby.rubySize
                                         textFormat: Text.PlainText
@@ -228,7 +232,7 @@ Item {
                                         y: ruby.band + under.ascent - base.baselineOffset
                                         width: Math.min(base.implicitWidth, paragraph.width)
                                         text: piece.modelData.text
-                                        color: piece.modelData.link !== "" ? ruby.linkColor : ruby.color
+                                        color: piece.modelData.link !== "" ? ruby.linkColor : ruby.inks[piece.modelData.ink] ?? ruby.color
                                         font.family: piece.modelData.code ? "monospace" : ruby.family
                                         font.pixelSize: piece.modelData.code ? Math.round(ruby.size * 0.9) : ruby.size
                                         font.bold: piece.modelData.bold

@@ -30,7 +30,7 @@ function isWide(ch) {
 }
 
 function clean(pairs) {
-    return (Array.isArray(pairs) ? pairs : []).filter(p => Array.isArray(p) && typeof p[0] === "string" && p[0] !== ""
+    return Array.from(pairs || []).filter(p => p && typeof p !== "string" && typeof p[0] === "string" && p[0] !== ""
         && typeof p[1] === "string" && p[1] !== "");
 }
 
@@ -207,8 +207,9 @@ function sameStyle(a, b) {
 // else what stands between its spaces. `open` is whether a reading wider than its base may reach over the plain
 // text on both sides of it. With `whole` the characters of one of `parts` are held together, so a row breaks only
 // between words. `known` are his practice words, [{word, colour, meaning}] longest first (practice.js, known): a piece
-// inside one carries its index as `hit`, and the word is held together too.
-function layout(text, pairs, markdown, parts, whole, known) {
+// inside one carries its index as `hit`, and the word is held together too. `marks` are the colours the hub gave the
+// words of a practice text, [[at, end, colour]] in the characters of `text`: a piece carries its own as `ink`.
+function layout(text, pairs, markdown, parts, whole, known, marks) {
     const list = clean(pairs);
     let cursor = 0;
     let word = -1;
@@ -217,6 +218,7 @@ function layout(text, pairs, markdown, parts, whole, known) {
     for (const part of parts || [])
         ends.push((ends.length ? ends[ends.length - 1] : 0) + part.length);
     let place = 0;
+    let start = 0;
     return spans(text, markdown).map(paragraph => {
         const atoms = [];
         for (const span of paragraph) {
@@ -241,6 +243,7 @@ function layout(text, pairs, markdown, parts, whole, known) {
         }
         atoms.forEach((atom, k) => atom.open = k > 0 && k < atoms.length - 1 && atoms[k - 1].ruby === "" && atoms[k + 1].ruby === "");
         hits(atoms, known);
+        start = inked(atoms, markdown ? [] : marks, start) + 1;
         const units = [];
         let prev = null;
         for (const atom of atoms) {
@@ -276,15 +279,29 @@ function layout(text, pairs, markdown, parts, whole, known) {
 
 function piece(atom) {
     return { text: atom.text, ruby: atom.ruby, open: atom.ruby !== "" && atom.open, bold: atom.look.bold, italic: atom.look.italic, code: atom.look.code,
-        link: atom.look.link, hit: atom.hit >= 0 ? atom.hit : -1 };
+        link: atom.look.link, hit: atom.hit >= 0 ? atom.hit : -1, ink: atom.ink || "" };
 }
 
 function add(unit, atom) {
     const last = unit.pieces[unit.pieces.length - 1];
-    if (atom.ruby === "" && last.ruby === "" && sameStyle(last, atom.look) && last.hit === (atom.hit >= 0 ? atom.hit : -1))
+    if (atom.ruby === "" && last.ruby === "" && sameStyle(last, atom.look) && last.hit === (atom.hit >= 0 ? atom.hit : -1)
+        && last.ink === (atom.ink || ""))
         last.text += atom.text;
     else
         unit.pieces.push(piece(atom));
+}
+
+// Gives the atoms of a paragraph that starts at `start` the colour of the first mark they touch, and says where it
+// ends. A ruby base is one atom, so a mark that starts or ends inside it colours the whole base with its reading.
+function inked(atoms, marks, start) {
+    let at = start;
+    for (const atom of atoms) {
+        const end = at + atom.text.length;
+        const mark = (marks || []).find(m => m[0] < end && at < m[1]);
+        atom.ink = mark ? String(mark[2]) : "";
+        at = end;
+    }
+    return at;
 }
 
 // Marks the atoms of a paragraph that stand inside one of his practice words: `hit` is the word's index in `known`

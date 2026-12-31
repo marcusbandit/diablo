@@ -1,5 +1,10 @@
+import type { Colour } from "./paint";
+
 export type Pair = [string, string];
-export type Piece = { text: string } | { base: string; ruby: string };
+/** A stretch of text, in the learned colour of its word where it has one. */
+export type Run = { text: string; colour?: Colour };
+/** runs is the base cut by colour, there only when one colour does not cover it. */
+export type Piece = Run | { base: string; ruby: string; colour?: Colour; runs?: Run[] };
 
 const KANJI = /[㐀-䶿一-鿿豈-﫿々]/;
 
