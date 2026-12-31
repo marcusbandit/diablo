@@ -45,6 +45,22 @@ Look for a part in Material 3 before drawing one. Colours come from the phone's 
 A page is written once. `RoomPage` puts its two columns beside or under each other by width, and `Shell`
 slides the talk and the page to their halves when the phone bends, so nothing crosses the hinge.
 
+## One of every part
+
+A page is put together from these and draws nothing of its own that one of them already is:
+
+| Part | Where |
+|---|---|
+| A list, a row, a switch row, a tick row | `Entries`, `Entry` and `flip` in `ui/List.kt` |
+| What is said: his line, a bubble, the stripe and name of Diablo or Milim, a quote, a question, an answered one | `chat/Speech.kt` |
+| A question with its answers | `AskCard` in `chat/Asks.kt` |
+| Tag, meter, number, stepper, banner, fault, working line, question before something is lost | `ui/Parts.kt` |
+| Graphs, rings, a bar split in shares, the legend | `ui/Charts.kt` |
+| The page itself, its two columns, an empty page | `ui/Page.kt` |
+| Buttons, segments, sheets, cards | `ui/Kit.kt` |
+
+`KitTest` fails when a page draws one of these itself.
+
 ## Build, test, look
 
     native/scripts/build.sh            debug APK

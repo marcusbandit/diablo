@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.marcusrosado.diablo.app.chat.Bubble
 import com.marcusrosado.diablo.app.chat.stripe
 import com.marcusrosado.diablo.app.japanese.Pitch
 import com.marcusrosado.diablo.app.japanese.WordTile
@@ -107,8 +108,8 @@ private fun Picture(step: Step, short: Boolean) {
     when (step) {
         Step.CHAT -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (short) 16.dp else 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Head(Doing.SPEAKING, "diablo", size = if (short) 72.dp else 132.dp)
-            Box(Modifier.align(Alignment.End).clip(Shape.bubble).background(Tint.mine).padding(horizontal = 16.dp, vertical = 11.dp)) { Say(S.Welcome.sampleAsk, Type.chat) }
-            Box(Modifier.align(Alignment.Start).stripe(Tint.diablo).padding(start = 14.dp)) { Say(S.Welcome.sampleReply, Type.chat) }
+            Bubble(Modifier.align(Alignment.End)) { Say(S.Welcome.sampleAsk, Type.chat) }
+            Box(Modifier.align(Alignment.Start).stripe(Tint.diablo)) { Say(S.Welcome.sampleReply, Type.chat) }
         }
         Step.FOOD -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Against(1660, PLATE, 2150, Side.DEFICIT, null)

@@ -33,7 +33,7 @@ fun PairForm(modifier: Modifier = Modifier) {
             }
         } else {
             Field(code, { code = it.trimStart() }, S.Pair.code, lines = 2, example = true)
-            pairing.fault?.let { Say(faultWords(it), Type.sub.ink(Tint.attention)) }
+            Fault(pairing.fault?.let(::faultWords))
             BigButton(if (pairing.working) S.Pair.working else S.Pair.pair, Modifier.fillMaxWidth(), enabled = code.isNotBlank() && !pairing.working) { engine.pairFrom(code) }
         }
     }

@@ -44,13 +44,13 @@ class KitTest {
 
     @Test
     fun faultsAreSaidOneWay() {
-        assertEquals(listOf("Pair.kt", "Parts.kt", "Reminders.kt"), using(Regex("""\bSay\([^\n]*Type\.(sub|row|body)[.a-z]*\.ink\(Tint\.attention\)""")))
+        assertEquals(listOf("Parts.kt"), using(Regex("""\bSay\([^\n]*Type\.(sub|row|body)[.a-z]*\.ink\(Tint\.attention\)""")))
     }
 
     @Test
     fun talkLooksTheSameEverywhere() {
-        assertEquals(listOf("Speech.kt", "Welcome.kt"), using(Regex("""Shape\.bubble\b""")))
-        assertEquals(listOf("Asks.kt", "Reminders.kt"), using(Regex("""\bAskRow\(""")))
+        assertEquals(listOf("Speech.kt"), using(Regex("""Shape\.bubble\b""")))
+        assertEquals(listOf("Asks.kt"), using(Regex("""\bAskRow\(""")))
         assertEquals(listOf("Blocks.kt", "Japanese.kt", "Speech.kt"), using(Regex("""(?<!\w)Settled\(""")))
         assertEquals(emptyList<String>(), using(Regex("""IntrinsicSize\.Min|width\([345]\.dp\)\.fillMaxHeight""")))
     }
