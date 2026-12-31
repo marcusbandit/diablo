@@ -25,6 +25,9 @@ class GroceriesRoomTest {
     fun `words split on commas and new lines but not inside a number`() {
         assertEquals(listOf("Oat milk", "6 eggs", "1,5 l juice", "Rye bread"), groceryNames(" oat   milk, 6 eggs,1,5 l juice\n\nrye bread. ,Oat Milk!"))
         assertEquals(emptyList<String>(), groceryNames(" , \n . "))
+        assertEquals(listOf("Milk", "Eggs", "Bread"), groceryNames("Milk, eggs, and bread."))
+        assertEquals(listOf("Oat milk", "Eggs"), groceryNames(spokenGroceries("Oat milk.", "Eggs.")))
+        assertEquals("Eggs", spokenGroceries("", "Eggs."))
         assertEquals(60, groceryName("a".repeat(90)).length)
     }
 

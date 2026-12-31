@@ -47,7 +47,8 @@ class Basket(private val engine: Engine, private val rooms: Rooms, private val s
     }
 
     private fun stay() {
-        if (seats == null) seats = held ?: truth()
+        val now = held ?: truth()
+        seats = seats?.seating(now) ?: now
         taps++
     }
 

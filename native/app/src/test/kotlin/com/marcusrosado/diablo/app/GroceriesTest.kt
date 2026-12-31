@@ -23,6 +23,7 @@ import com.marcusrosado.diablo.core.jsonOf
 import com.marcusrosado.diablo.core.obj
 import com.marcusrosado.diablo.core.room.Groceries
 import com.marcusrosado.diablo.core.room.Grocery
+import com.marcusrosado.diablo.core.room.Often
 import com.marcusrosado.diablo.core.text
 import com.marcusrosado.diablo.core.texts
 import com.marcusrosado.diablo.core.whole
@@ -110,6 +111,20 @@ class GroceriesTest {
         play(2_000)
         assertEquals(at, top("Oat milk"))
         assertEquals(listOf("bought" to 1L, "unbought" to 1L), asks)
+    }
+
+    @Test
+    fun anItemAddedWhileTappingHasItsSeatToo() = page("groceries-seat", Groceries(listOf(milk), listOf(bread), often = listOf(Often("Tofu", 3)))) {
+        hub.gates["/v1/act"] = CountDownLatch(1).also { gate ->
+            val chip = top("Tofu")
+            tap("Tofu")
+            play(200)
+            assertEquals(chip, rule.onAllNodesWithText("Tofu")[0].getUnclippedBoundsInRoot().top)
+            rule.onAllNodesWithText("Tofu")[1].performSemanticsAction(SemanticsActions.OnClick)
+            play(200)
+            assertTrue(rule.onAllNodesWithText("Tofu")[1].getUnclippedBoundsInRoot().top < top(S.Shop.bought))
+            gate.countDown()
+        }
     }
 
     @Test

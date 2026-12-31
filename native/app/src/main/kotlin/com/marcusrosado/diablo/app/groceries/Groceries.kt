@@ -54,10 +54,19 @@ fun Groceries(onBack: () -> Unit) {
             basket.mark(if (r.on) Fate.UNBOUGHT else Fate.BOUGHT, r.item)
         }
     }
+    val often: @Composable () -> Unit = {
+        val names = (seats ?: all)?.often.orEmpty()
+        if (names.isNotEmpty()) Box(Modifier.padding(horizontal = 4.dp)) {
+            Headed(S.Shop.often) {
+                Flow { for (one in names) key(one.name) { Chip(one.name, enabled = one in all?.often.orEmpty(), glyph = Glyph.PLUS) { basket.again(one.name) } } }
+            }
+        }
+    }
     RoomPage(
         S.groceries, onBack, foot = { GroceryComposer(all != null) },
-        first = {
+        first = { wide ->
             if (all == null) Waits() else {
+                if (!wide) often()
                 if (top.isEmpty() && low.isEmpty()) Alone(Doing.RESTING, S.Shop.empty)
                 Entries(top.map(row), Modifier.bringIntoViewRequester(end).onSizeChanged { size = it }, title = S.Shop.buy)
                 if (low.isNotEmpty()) {
@@ -66,15 +75,10 @@ fun Groceries(onBack: () -> Unit) {
                 }
             }
         },
-        second = {
+        second = { wide ->
             if (all != null) {
-                val still = seats ?: all
-                if (still.often.isNotEmpty()) Box(Modifier.padding(horizontal = 4.dp)) {
-                    Headed(S.Shop.often) {
-                        Flow { for (one in still.often) key(one.name) { Chip(one.name, enabled = one in all.often, glyph = Glyph.PLUS) { basket.again(one.name) } } }
-                    }
-                }
-                Entries(still.home.map { item ->
+                if (wide) often()
+                Entries((seats ?: all).home.map { item ->
                     val here = item in all.home
                     Entry(item.name, key = item.id, under = {
                         Flow {
@@ -94,7 +98,7 @@ private fun GroceryComposer(ready: Boolean) {
     val basket = diablo.basket
     val mike = rememberMike(basket, { basket.trouble(S.Voice.mic) }) {
         diablo.ear.open(basket) { heard ->
-            if (heard.text.isNotEmpty()) basket.words = joined(basket.words, heard.text) else if (!heard.why.isNullOrEmpty()) basket.trouble(heard.why)
+            if (heard.text.isNotEmpty()) basket.words = spokenGroceries(basket.words, heard.text) else if (!heard.why.isNullOrEmpty()) basket.trouble(heard.why)
         }
     }
     DisposableEffect(basket) { onDispose { diablo.ear.drop(basket) } }

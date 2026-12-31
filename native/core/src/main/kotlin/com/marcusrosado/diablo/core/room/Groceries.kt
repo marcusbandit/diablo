@@ -13,6 +13,7 @@ private val SPLIT = Regex("""\n|(?<!\d),|,(?!\d)""")
 private val SPACE = Regex("""\s+""")
 private val SIGNS = Regex("""[^\p{L}\p{N}_ ]+""")
 private val ENDS = charArrayOf('.', ',', ';', ':')
+private val AND = Regex("""^\s*and\s+""", RegexOption.IGNORE_CASE)
 
 data class Grocery(val id: Long, val name: String)
 
@@ -40,7 +41,9 @@ fun groceryName(raw: String): String = raw.replace(SPACE, " ").trim().trim(*ENDS
 
 fun groceryKey(name: String): String = groceryName(name).lowercase().replace(SIGNS, "").trim()
 
-fun groceryNames(raw: String): List<String> = raw.split(SPLIT).map(::groceryName).filter { groceryKey(it).isNotEmpty() }.distinctBy(::groceryKey)
+fun groceryNames(raw: String): List<String> = raw.split(SPLIT).mapIndexed { i, one -> groceryName(if (i > 0) one.replace(AND, "") else one) }.filter { groceryKey(it).isNotEmpty() }.distinctBy(::groceryKey)
+
+fun spokenGroceries(before: String, heard: String): String = listOf(before, heard).map { it.trim().trim(*ENDS).trim() }.filter { it.isNotEmpty() }.joinToString(", ")
 
 private infix fun Grocery.same(other: Grocery) = id == other.id || (id < 0 || other.id < 0) && groceryKey(name) == groceryKey(other.name)
 
@@ -82,6 +85,8 @@ fun Groceries.ask(errand: Errand): JsonObject? = when (errand) {
         id?.let { ask(errand.fate.name.lowercase(), jsonOf("id" to it)) }
     }
 }
+
+fun Groceries.seating(now: Groceries): Groceries = copy(need = need + (now.need + now.got).filter { one -> (need + got).none { it same one } })
 
 fun Groceries.rows(seats: Groceries? = null): Pair<List<Ticked>, List<Ticked>> {
     val all = need.map { Ticked(it, false) } + got.map { Ticked(it, true) }
