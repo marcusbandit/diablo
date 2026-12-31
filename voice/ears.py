@@ -266,6 +266,8 @@ class HubReport:
     A look that hangs never holds the state back: after LATE_S the report goes without the lock."""
 
     EVERY_S = 15.0
+    AGAIN_S = 2.0
+    AGAIN_FOR_S = 90.0
     LOOK_S = 2.0
     LATE_S = 1.0
     TURN = ("waking", "listening", "thinking")
@@ -274,7 +276,7 @@ class HubReport:
     def __init__(self, cfg):
         self.cfg = cfg
         self.guests, self.told_at = None, 0.0
-        self.lock, self.stamp = "", ""
+        self.lock, self.stamp, self.lost_at = "", "", None
         self.changed = threading.Event()
         self.stopped = False
         self.thread = threading.Thread(target=self._run, name="hub-report", daemon=True)
@@ -288,8 +290,10 @@ class HubReport:
                 self._tell()
 
     def _wait(self):
-        """Until the state changes, a report is due, or a locked screen opens."""
-        due = time.monotonic() + self.EVERY_S
+        """Until the state changes, a report is due, or a locked screen opens. A hub that just went
+        away is told again soon for AGAIN_FOR_S, long enough for a restart."""
+        lost = self.lost_at is not None and time.monotonic() - self.lost_at < self.AGAIN_FOR_S
+        due = time.monotonic() + (self.AGAIN_S if lost else self.EVERY_S)
         while self.lock == "locked" and time.monotonic() + self.LOOK_S < due:
             if self.changed.wait(self.LOOK_S) or not within(self.LATE_S, still_locked, True):
                 return
@@ -305,7 +309,10 @@ class HubReport:
             more["can"] = can
         found = hubclient.report_ears(self.cfg, _last_state or "asleep", **more)
         self.stamp = str((found or {}).get("stamp") or "")
-        if found is not None:
+        if found is None:
+            self.lost_at = time.monotonic() if self.lost_at is None else self.lost_at
+        else:
+            self.lost_at = None
             self.guests, self.told_at = found.get("guests"), time.monotonic()
         return bool(self.stamp)
 
@@ -1433,6 +1440,42 @@ def offer(text, ask=True, interview=False, persona=None, key=None):
     PENDING.start(lambda say: text, tl, "")
     log.info("offer: %s", text[:120])
     return True, ""
+
+
+OPENING = {"until": 0.0}
+OPENING_S = 3.0
+NOT_NOW = {"guests": "guests are over", "dictation": "busy (dictation)", "locked": "the screen is locked",
+           "call": "he is in a call or a recording"}
+
+
+def open_up(cfg, key=None):
+    """Has the main loop listen for his next words without the name, with the window after a question: the hub is back
+    after a restart (hub/parts/desktop/back.py). (ok, why). A key already taken is ok and opens nothing."""
+    if key and key in OFFERED:
+        return True, ""
+    if not listening():
+        return False, "not listening"
+    if not open_window_s(cfg):
+        return False, "listening without the name is switched off"
+    if practice.WAITING.running or practice.waiting():
+        return False, "practice is running"
+    if LIVE_STATE.get("active") or LIVE_STATE.get("want") is True:
+        return False, "busy (a live session)"
+    if _last_state != "asleep" or busy():
+        return False, f"busy ({busy() or _last_state or 'starting'})"
+    held = open_mic_guarded(OVER["dictation"], fresh=True)
+    if held:
+        return False, NOT_NOW.get(held, held)
+    if key:
+        OFFERED[:] = (OFFERED + [key])[-OFFERED_KEPT:]
+    OPENING["until"] = time.monotonic() + OPENING_S
+    return True, ""
+
+
+def opening():
+    """Whether the mic opens now, once per open_up(). One the loop could not get to in time is let go."""
+    until, OPENING["until"] = OPENING["until"], 0.0
+    return time.monotonic() < until
 
 
 READING = {"job": None}
@@ -2944,6 +2987,11 @@ def question_follow_s(cfg):
         return QUESTION_FOLLOW_S
 
 
+def open_window_s(cfg):
+    """Seconds the mic stays open for him without the name, 0 while that is off."""
+    return question_follow_s(cfg) if follow_up_s(cfg) else 0.0
+
+
 ASKED = {"text": "", "raw": ""}
 # The question the open window was reopened for: what he was asked, the reply it was said in, who
 # asked it and when the window opened. The line heard in that window is his answer to it, and only
@@ -3090,7 +3138,7 @@ def follow_up(cfg):
     if not question and (PENDING.thinking(who) or PENDING.has_speech(who)):
         # More is on its way: the question is kept, so the window opens after that is said.
         return 0.0
-    window = question_follow_s(cfg) if follow_up_s(cfg) else 0.0
+    window = open_window_s(cfg)
     if window and not textonly.speaks(cfg):
         window += textonly.read_s(" ".join(line for _, line in REPLY_LINES))
     if window:
@@ -4662,7 +4710,8 @@ def run():
                                          on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy, on_clip=play_clips,
                                          on_read=read_aloud, on_read_stop=stop_reading,
                                          live_state=live_mode_snapshot, on_live_mute=set_live_muted,
-                                         on_live_mode=request_live_mode)
+                                         on_live_mode=request_live_mode,
+                                         on_open=lambda key: open_up(settings.get(), key))
         try:
             ears_api.serve(controller)
         except OSError as error:
@@ -5419,6 +5468,25 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             except Exception:
                 log.exception("speaking a finished answer failed")
             drained(mic)
+            detector.reset()
+            history.clear()
+            highs.clear()
+            continue
+        if opening():
+            near.flush()
+            try:
+                log.info("the hub is back, listening without the name")
+                address(personas.DIABLO)
+                OPEN_QUESTION.update(question="", said="", persona=None, at=0.0)
+                TAIL.drop()
+                mic.drain()
+                result = timed_turn(timeline.Timeline("back"), mic, settings, speaker, vad, detector, tap,
+                                    window=open_window_s(settings.get()))
+                carry_on(result, mic, settings, speaker, vad, detector, tap, dictation)
+            except Exception:
+                log.exception("listening after a restart of the hub failed")
+            if not GOING.active:
+                drained(mic)
             detector.reset()
             history.clear()
             highs.clear()

@@ -7,6 +7,7 @@ the last JSON line it prints. Standard library only, so it runs on the system py
     python3 -m voice.quiet say TEXT     hand an offer to the ears, said aloud with the question window after it
     python3 -m voice.quiet ask TEXT     an interview question: like say, and his answer never becomes a desktop command
     python3 -m voice.quiet tell TEXT    hand a line to the ears, said aloud with no window after it (new mail)
+    python3 -m voice.quiet open         open the mic without the name, as after a spoken question (back after a restart)
     python3 -m voice.quiet play         resume Spotify, starting it only when no Spotify is up
     python3 -m voice.quiet save B64     write interview answers into a Markdown file under the home folder
     python3 -m voice.quiet clip FILE... play audio files through the ears' speaker queue, never under a reply
@@ -14,7 +15,7 @@ the last JSON line it prints. Standard library only, so it runs on the system py
                                         one step through the near misses of his wake words (voice/modules/nearmiss/nearmiss.py)
 
 DIABLO_SAY_AS=milim (or diablo) in the environment speaks say and tell in that persona's voice.
-DIABLO_SAY_KEY names the line: the ears take each key once, so a repeat answers ok and says nothing.
+DIABLO_SAY_KEY names the line, or the opening: the ears take each key once, so a repeat answers ok and does nothing.
 
 probe prints {"cursor", "window", "fullscreen", "title", "visible", "sound", "call", "dictating", "ears"}:
 the pointer and the focused window, which the hub compares between polls to tell he is at the desk; the
@@ -259,6 +260,12 @@ def say(text, opener=urllib.request.urlopen, ask=True, interview=False):
     return {"ok": bool(found.get("ok")), "why": str(found.get("why") or found.get("error") or "")}
 
 
+def open_mic(opener=urllib.request.urlopen):
+    """Has the ears listen for his next words without the name, for as long as after a question."""
+    found = _ears_post("/v1/ears/open", {"key": os.environ.get("DIABLO_SAY_KEY", "").strip()}, opener)
+    return {"ok": bool(found.get("ok")), "why": str(found.get("why") or found.get("error") or "")}
+
+
 def clip(paths, opener=urllib.request.urlopen):
     """Hands audio files on this box to the ears, which play them in order through his own speaker
     queue, so no reply of his talks over them. Answers at once with their total seconds."""
@@ -387,6 +394,8 @@ def main(argv=None):
         out = say(" ".join(argv[1:]), interview=True)
     elif verb == "tell" and len(argv) > 1:
         out = say(" ".join(argv[1:]), ask=False)
+    elif verb == "open":
+        out = open_mic()
     elif verb == "play":
         out = play()
     elif verb == "save" and len(argv) > 1:
@@ -396,7 +405,7 @@ def main(argv=None):
     elif verb == "review" and len(argv) > 1:
         out = review(argv[1], argv[2] if len(argv) > 2 else "")
     else:
-        print("usage: python3 -m voice.quiet probe | say TEXT | ask TEXT | tell TEXT | play | save B64 | "
+        print("usage: python3 -m voice.quiet probe | say TEXT | ask TEXT | tell TEXT | open | play | save B64 | "
               "clip FILE... | review ACTION [ID]",
               file=sys.stderr)
         return 2

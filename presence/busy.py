@@ -48,11 +48,13 @@ import functools
 import json
 import os
 import re
+import socket
 import sys
 import threading
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -884,7 +886,7 @@ def recheck(base, headers, done):
 def follow(cfg):
     base = cfg["hub_url"].rstrip("/")
     headers = {"X-Diablo-Token": cfg["hub_token"]}
-    request = urllib.request.Request(f"{base}/v1/events?ping={PING_S}", headers={**headers, "Accept": "text/event-stream"})
+    request = urllib.request.Request(f"{base}/v1/events?ping={PING_S}&orb={urllib.parse.quote(socket.gethostname())}", headers={**headers, "Accept": "text/event-stream"})
     done = threading.Event()
     try:
         with urllib.request.urlopen(request, timeout=PING_S * 3) as stream:

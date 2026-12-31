@@ -1130,6 +1130,30 @@ said in (meals as Milim, the rest as Diablo). The ears queue it like a
 finished answer, so the main loop says it at once and the question window opens after it. They refuse
 with 409 and the reason while he talks to Diablo, dictates, or something else waits to be said.
 
+## Back after a restart
+
+After every restart of the hub, one he ordered or one after an update, the orb shows up at the desk by itself in its
+listening state, with the listening chime, and his next words are taken without the name. It is the window that opens
+after a spoken question (`ears.question_follow_s`), with no question in it, so a command works in it as after a wake. Silence
+closes it with no sound. `restart.listen` off switches it off, and so does `ears.follow_s` 0.
+
+`hub/parts/desktop/back.py` decides, once per start of the hub. For up to two minutes it waits until the ears have
+reported to this very process, the orb's event stream is open on it (`GET /v1/events?orb=<box>`), the brain's session is up
+and no turn runs. The ears report again every 2 s for the first 90 s a hub does not answer, so this takes seconds. It waits out a
+dictation, and for a sign that he is at the desk: the pointer or the focused window moved, or he said something there, in the
+last `proactive.active_min` minutes. It stays away with the screen locked, while he sleeps, with guests, in streamer mode, in
+a call or a recording, with a window fullscreen, during practice, in the quiet hours, and when he talks to Diablo already. One he ordered
+himself also opens in the quiet hours. Restarts within 10 minutes of the last time he was shown open nothing, except one he ordered.
+
+Then `python3 -m voice.quiet open` posts to `POST /v1/ears/open {"key"}` on 127.0.0.1:8758. The ears look at the lock, a
+call, guests, dictation and practice once more and refuse with 409 and the reason, or open the mic in the main loop. A key counts once.
+
+The line about the restart in the app is written after the mic has closed and his turn is over, 3 minutes at most, so it
+never holds up what he says (the `restart line waits` hook). It is never spoken. Each start leaves one row in the hub's
+`restarts.jsonl`: `listening`, or `quiet` with the reason.
+
+`tests/test_back.py` holds the order, the quiet cases and the repeats.
+
 ## Reading a message aloud
 
 Every line he says at the desk is kept as Opus with the time of every word, under

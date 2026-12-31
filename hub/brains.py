@@ -1703,6 +1703,14 @@ async def keep_warm():
                 logger.exception("could not warm the main claude session of %s", persona)
 
 
+def up():
+    """Whether his next line finds a brain that is there: Diablo's main session where one is kept, else any time."""
+    if backend() != "claude" or laned(MAIN) or not executable("claude"):
+        return True
+    session = _sessions.get(personas.brain_key(MAIN, personas.DIABLO))
+    return session is not None and session.alive()
+
+
 def wake():
     """His line is on its way: a main session that is gone comes up now, beside everything else. True when one had to."""
     if backend() != "claude" or laned(MAIN) or _waking["on"] or lock(MAIN).locked() or not duty.serving() or \

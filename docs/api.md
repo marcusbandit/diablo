@@ -635,6 +635,7 @@ way to more work, each `after` that many steps. A stored reply has the same `not
 `GET /v1/events?text=1` also sends typed replies word by word (`turn_text` below).
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
 default 15); a client that wants to notice a silent hub quickly asks for a short one.
+`GET /v1/events?orb=<box>` with the hub token says that the orb on that box reads this stream (docs/ears.md, Back after a restart).
 
 ## Plain words
 
@@ -1488,7 +1489,7 @@ watched T3 thread with its `status`, `running` or `waiting on an approval or que
 ones do not block, the brain asks them. With `dry_run` nothing is scheduled. Otherwise a safe answer
 has `restarting: true`: the hub waits for the reply to finish and for the same checks to pass again
 (quiet for 5 s in a row, so the reply has reached him; up to 3 minutes, else it cancels and leaves the brain a note), then ends its process and systemd
-brings it back. The next turn tells the owner in one line. The brain calls it as the `restart_self` tool.
+brings it back. The next turn tells the owner in one line, once the mic that opens at his desk after the restart is closed again (docs/ears.md, Back after a restart). The brain calls it as the `restart_self` tool.
 Right before it ends, a `restarting` event (`{"kind": "restarting", "reason", "at", "back_s"}`) goes to
 every event stream and the streams are closed, so the restart does not wait out uvicorn's graceful
 timeout on them and the clients can say he is restarting rather than unreachable. Any stop does the

@@ -452,7 +452,7 @@ def ping_interval(value: Optional[int]) -> int:
 
 
 @app.get("/v1/events")
-async def event_stream(ping: Optional[int] = None, text: bool = False, x_diablo_token: Optional[str] = Header(default=None)):
+async def event_stream(ping: Optional[int] = None, text: bool = False, orb: str = "", x_diablo_token: Optional[str] = Header(default=None)):
     caller = devices.authorized(x_diablo_token)
     if caller is None:
         raise HTTPException(status_code=403, detail="forbidden")
@@ -462,8 +462,11 @@ async def event_stream(ping: Optional[int] = None, text: bool = False, x_diablo_
     if text:
         events.readers.add(q)
     every = ping_interval(ping)
+    box = devices.clean_host(orb) if caller.get("master") else ""
 
     async def gen():
+        if box:
+            events.orbs.append(box)
         try:
             yield "retry: 3000\n\n"
             for event in livewords.snapshot():
@@ -487,6 +490,8 @@ async def event_stream(ping: Optional[int] = None, text: bool = False, x_diablo_
         finally:
             _subs.discard(q)
             events.readers.discard(q)
+            if box:
+                events.orbs.remove(box)
 
     return StreamingResponse(closing.cut(gen()), media_type="text/event-stream")
 
