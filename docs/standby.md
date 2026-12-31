@@ -18,7 +18,11 @@ host polls Telegram: the primary. Telegram is down while the primary is down; th
 | draining | the primary passed 2 probes in a row while active | 503 | none |
 
 `GET /v1/standby/status` answers in every state, without a token, and says which state the
-host is in, when the last snapshot came, and how many writes wait for the primary.
+host is in, when the last snapshot came, and how many writes wait for the primary. `GET /v1/proof` answers in
+every state too (docs/api.md, The hub proves itself).
+
+The primary and the standby both have to run a version with `/v1/proof` before an app proves its token at either. An app
+that did it once asks it of both from then on, so neither goes back to a version from before it.
 
 ## Data flow
 

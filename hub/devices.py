@@ -9,12 +9,13 @@ import urllib.parse
 
 from . import db, lockguard, owner, parts, settings
 from .config import get_config
-from .doors import CLIENT_SOURCES, KINDS, SPOKEN_ON, clean_host
+from .doors import CLIENT_SOURCES, KINDS, PHONE, SPOKEN_ON, WITH_LOCK, clean_host
 
 logger = logging.getLogger(__name__)
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_LENGTH = 8
+SECRET_BYTES = 32
 CODE_TTL_S = 600
 MAX_FAILURES = 20
 GLOBAL_FAILURES = 200
@@ -24,6 +25,7 @@ WAITS = ", waits for your approval"
 
 _failures = {}
 _touched = {}
+_secrets = {}
 
 
 def _hash(value):
@@ -130,27 +132,34 @@ def voice_kind(host=""):
     return KINDS["voice"] if not host or host == desk_host() else SPOKEN_ON.format(host=host)
 
 
-def origin_for(caller, source, host="", client=""):
+def origin_for(caller, source, host="", client="", locked=False):
     """Which client and which device a message came from, for the per-turn bracket.
     A spoken turn names the box whose ears heard it when that is not the desk box. A client named
     on top of its source counts only where it matches it: the launcher on desktop, the assistant
-    on phone."""
+    on phone. locked is what a phone or watch says of its own screen, and counts from no other source."""
     source = str(source or "").strip() or "fleet"
+    shut = WITH_LOCK if locked and source == PHONE else ""
     client = str(client or "").strip().lower()
     if CLIENT_SOURCES.get(client) == source:
         source = client
-    kind = voice_kind(host) if source == "voice" else KINDS.get(source, f"{source} app")
+    kind = voice_kind(host) if source == "voice" else KINDS.get(source, f"{source} app") + shut
     device = (caller or {}).get("device") or {}
     name = str(device.get("name") or "").strip()
     return f"{kind} on {name}" if name else kind
 
 
-def mint(base=None, by=None, his=False):
+def mint(base=None, by=None, his=False, watch=False):
     """A new pairing code; by is the device that asked, so revoking it also revokes what it paired. his: he made it
-    himself, on a device of his or in Telegram, so what it pairs is his at once."""
+    himself, on a device of his or in Telegram, so what it pairs is his at once. watch: with a long secret beside it, which
+    pairs like the code and which the hub proves itself with (hub/proof.py)."""
     code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
     expires = time.time() + CODE_TTL_S
     db.add_pair_code(_hash(code), expires, by, his)
+    more = {}
+    if watch:
+        more["secret"] = secrets.token_urlsafe(SECRET_BYTES)
+        _secrets[_hash(more["secret"])] = expires, _hash(code)
+        db.add_pair_code(_hash(more["secret"]), expires, by, his)
     base = (base or public_url()).rstrip("/")
     return {
         "code": pretty(code),
@@ -158,7 +167,17 @@ def mint(base=None, by=None, his=False):
         "ttl": CODE_TTL_S,
         "url": f"{base}/app/pair.html?code={code}",
         "link": "diablo://pair?" + urllib.parse.urlencode({"host": base, "code": code}),
+        **more,
     }
+
+
+def secret_keys():
+    """The hashes of the secrets made for a watch that are still good. A restart forgets them, and the watch asks again."""
+    now = time.time()
+    for key, (expires, _) in _secrets.copy().items():
+        if expires <= now:
+            _secrets.pop(key, None)
+    return list(_secrets)
 
 
 def status(code):
@@ -195,10 +214,12 @@ def redeem(code, name, client="", caller=None):
     a device of his (caller) is his too, such as his phone that pairs again."""
     if locked(client):
         return None
-    code = normalize(code)
+    code = str(code or "").strip()
+    long = _hash(code) in _secrets
+    code = code if long else normalize(code)
     name = " ".join(str(name or "").split())[:60] or "device"
     token = secrets.token_urlsafe(32)
-    device_id = db.redeem_pair_code(_hash(code), name, _hash(token), his(caller), not reached()) if len(code) == CODE_LENGTH else None
+    device_id = db.redeem_pair_code(_hash(code), name, _hash(token), his(caller), not reached()) if long or len(code) == CODE_LENGTH else None
     if device_id is None:
         _failures.setdefault(client, []).append(time.time())
         if sum(len(v) for v in _failures.values()) >= GLOBAL_FAILURES:
@@ -206,6 +227,10 @@ def redeem(code, name, client="", caller=None):
             db.burn_pair_codes()
             _failures.clear()
         return None
+    for secret, (_, short) in _secrets.copy().items():
+        if _hash(code) in (secret, short):
+            _secrets.pop(secret, None)
+            db.end_pair_code(short if _hash(code) == secret else secret)
     logger.info("paired device %s (%s)", device_id, name)
     return token, device_id, name
 

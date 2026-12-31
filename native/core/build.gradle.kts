@@ -23,7 +23,7 @@ sourceSets.test {
 dependencies {
     api(libs.kotlinx.serialization)
     api(libs.kotlinx.coroutines)
-    api(libs.okhttp)
+    api(project(":wire"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

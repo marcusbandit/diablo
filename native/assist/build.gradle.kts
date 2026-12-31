@@ -121,7 +121,7 @@ dependencies {
     implementation(libs.mlkit.speech)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
-    api(libs.okhttp)
+    api(project(":wire"))
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

@@ -41,14 +41,33 @@ that claims the bot once a device is his becomes his only when he taps so on a c
 (`hub/parts/telegram/claim.py`). When the only one is lost and there is no Telegram,
 `python -m hub.deviceask <number>` on the hub's box approves another.
 
+### The hub proves itself
+
+`GET /v1/proof?nonce=<32 hex digits>&mark=<64 hex digits>` needs no token and answers in every state of a standby. An app
+on plain http asks it first on every new connection, and sends its token and what he said only on a connection that answered right.
+Over https the certificate does this.
+
+- The key is the SHA-256 of the app's token, written as 64 hex digits. For a watch that pairs through the phone it is
+  that of the `secret` made for it. A pairing code of eight characters is never a key.
+- `mark` is the HMAC-SHA256 of `app <nonce>` under that key, `nonce` a new random number each time.
+- The hub answers `{"proof": "<hex>"}`, the HMAC-SHA256 of `hub <nonce>` under the same key. 400 for a nonce of another shape,
+  403 when no key here made the mark, and the app keeps its token. A token he took back still gets its proof, so the app hears from the hub itself that it is out.
+- 404 is a hub from before this.
+
+The Kotlin of all the apps is one file, `HubProof.kt` in `app/modules/diablo-wire`; the hub's side is hub/proof.py.
+
+### Pairing a watch
+
 A watch pairs with no typing, by one of two paths:
 
 - Through the phone: the watch sends a Wearable Data Layer request on `/diablo/pair` to the node
   with the `diablo_phone_pair` capability. The paired phone app (WatchPairService) calls
   `POST /v1/pair/code` with its own token on each hub in turn and answers UTF-8 JSON:
-  `{"link": "diablo://pair?host=..&code=.."}` from the first hub that gives one,
+  `{"link": "diablo://pair?host=..&code=..", "secret": ".."}` from the first hub that gives one,
   `{"error": "unpaired"}` when the phone is not paired or a hub refused its token (401 or 403),
-  `{"error": "away"}` when no hub answered.
+  `{"error": "away"}` when no hub answered. The phone asks with `?watch=1`, which adds the `secret`: 32 random bytes
+  that pair once in place of the code, for as long as the code is good. The watch sends it only to a hub that proved it
+  knows it. An older hub gives none; then the watch sends the code, as below only over the phone, a VPN or https.
 - Through the owner: `POST /v1/pair/ask {"name"?: "Pixel Watch"}` needs no token. It answers
   `{"id", "match", "expires_at", "ttl"}`: `id` is a secret only the watch holds, `match` a four
   digit number the watch shows, and both run out after the pairing code's ten minutes. The hub
@@ -540,7 +559,7 @@ A line that answers a question asked aloud says so (hub/answerwindow.py, 2026-12
 ### Where a line came from
 
 Every line he sends through `POST /v1/chat` (and every Telegram line) is stored with
-`meta.origin`, built by hub/origin.py when the hub takes it. A client may add six optional fields to
+`meta.origin`, built by hub/origin.py when the hub takes it. A client may add these optional fields to
 the chat body; each is a short word, and anything else is cleaned or dropped:
 
 - `"client"`: which program sent it, when `source` alone does not say. The banditshell launcher
@@ -560,6 +579,9 @@ the chat body; each is a short word, and anything else is cleaned or dropped:
   line's device when the token has no paired device name of its own; a paired name always wins. It is
   cut to its first label and cleaned to letters, digits, `-` and `_`, at most 40. On a spoken line
   (`source` `voice`) `host` keeps its older meaning, the box whose ears heard it.
+- `"locked"`: on a spoken line from a phone or a watch, whether its screen was locked when he said it. True holds the
+  line to what the locked desk allows (hub/lockguard.py), its answers to questions included. Counts only on source
+  `phone`.
 - `"window"`: `attached` or `detached`, which of its windows the launcher sent the line from, read
   when the line is sent. Counts only for the launcher; anything else is dropped.
 
@@ -595,7 +617,7 @@ The record, as stored and as `GET /v1/history` returns it under `origin` on his 
 
 `window` is there only when the launcher sent it. `attached` holds what came with the line, each kind at most once: `lock` (the screen lock read for
 lines from the locked box before the line is stored; a spoken line takes it only from a reading
-under three seconds old, so the ears never wait on it), `screen_text` (the `context` lines), `screenshot` (that
+under three seconds old, so the ears never wait on it; and whether the phone or watch was locked, on a line that said so), `screen_text` (the `context` lines), `screenshot` (that
 one was sent; the picture itself is not kept), `place` (`where`), `files`, `desktop` (how many
 windows and players, never their titles), `transcript`, and `location` (the place the phone last
 reported and how old it was, only on lines from the device that posts the phone report; never
@@ -796,7 +818,7 @@ Diablo asks the owner a question with choices through the `ask_user` tool, the w
 a `header` of a few words, the `question`, two to four `options` (`label`, `description`), the
 option he `recommended` (an index from 0, or null), whether more than one may be picked (`multi`),
 whether the owner may answer in his own words (`allow_text`), and whether it is `harmless` enough to
-answer from a locked desktop. The hub keeps it with an `id` (`q` and eight hex digits).
+answer from a locked desktop or phone. The hub keeps it with an `id` (`q` and eight hex digits).
 
 Every question says what it is about (`questions.describes`): three words or more, one of them naming something,
 so "Do this?", "Go ahead?" or "Shall I?" is refused with a 400 that says to write one full sentence on what will

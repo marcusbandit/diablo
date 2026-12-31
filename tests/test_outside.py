@@ -227,6 +227,11 @@ class TestHisLines(Case):
         self.say("List the build folder")
         self.assertEqual(outside.his_lines("main"), ['"List the build folder"'])
 
+    def test_a_line_said_to_a_locked_screen_does_not_count(self):
+        for value in ("Locked", "Locked on lapbox", "Unlocked"):
+            self.say(f"{value}, boil the kettle", origin={"attached": [{"kind": "lock", "label": "Screen lock", "value": value}]})
+        self.assertEqual(outside.his_lines("main"), ['"Unlocked, boil the kettle"'])
+
     def test_a_line_too_short_to_tell_the_voice_by_counts_as_a_no_alone(self):
         self.say("Send the mail to Alex")
         db.add_message("voice", "user", "No, don't send it", {"voice": "unchecked"})

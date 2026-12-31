@@ -1398,7 +1398,7 @@ DEEP_NOTE = ("(He asked aloud for the big brain. A background run on it already 
 
 
 def keep_in_front(decision):
-    """No background run starts while the desk is locked, so the spoken turn does the work itself, on
+    """No background run starts for a line from a locked screen, so the spoken turn does the work itself, on
     the brain it would have had without one."""
     decision.background = ()
     brain, thinks = route.spoken_pick(decision)
@@ -1435,7 +1435,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
     try:
         again = await asyncio.to_thread(lockguard.for_turn, guard.origin)
         if guard.restricted or again.restricted:
-            raise RuntimeError("the desk locked before it could start")
+            raise RuntimeError("the screen locked before it could start")
         mine = {"persona": personas.of(persona)} if personas.of(persona) != personas.DIABLO else {}
         rules = packs.for_turn(needed)[0]
         turn = await run_side(conv, prefix(DEEP_ORIGIN, [rules] if rules else None) + "\n" + text, images, None, decision, origin=DEEP_ORIGIN, guard=again, key=asking, recap=text, order=text, **mine)
@@ -2500,7 +2500,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         last_needed[own] = needed
     if decision is not None and decision.background:
         if guard.restricted:
-            logger.info("%s: no background run for %r while the desk is locked", conv, said[:80])
+            logger.info("%s: no background run for %r while the screen is locked", conv, said[:80])
             keep_in_front(decision)
         else:
             launch_deep(conv, text, images, decision, guard, persona, needed)

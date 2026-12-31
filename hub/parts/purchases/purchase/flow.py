@@ -374,9 +374,10 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None, 
     now = time.time() if now is None else now
     quote_id = str(quote_id or "").strip()
     conv = conv or session.told("DIABLO_CONVERSATION") or "main"
-    if lockguard.armed(guard or conv).get("restricted"):
+    state = lockguard.armed(guard or conv)
+    if state.get("restricted"):
         audit("refused", quote=quote_id, reason="locked desk")
-        return lockguard.reason("purchase_confirm")
+        return lockguard.reason("purchase_confirm", state.get("screen") or "locked", state.get("host") or "", state.get("kind") or "")
     with store() as data:
         held = dict(data["quotes"].get(quote_id) or {})
         order = next((dict(o) for o in data["orders"].values() if o.get("quote") == quote_id), None)

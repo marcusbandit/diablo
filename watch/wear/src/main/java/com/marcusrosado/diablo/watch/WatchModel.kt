@@ -1,6 +1,7 @@
 package com.marcusrosado.diablo.watch
 
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.ComponentName
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -162,13 +163,13 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
             return
         }
         linkJob?.cancel()
-        linkJob = viewModelScope.launch { join(parsed) }
+        linkJob = viewModelScope.launch { join(parsed, near = true) }
     }
 
-    private suspend fun join(parsed: PairCode.Parsed) {
+    private suspend fun join(parsed: PairCode.Parsed, secret: String? = null, near: Boolean = false) {
         link = Link.Joining
         link = try {
-            withContext(Dispatchers.IO) { hub.pair(parsed.code, parsed.host) }
+            withContext(Dispatchers.IO) { hub.pair(parsed.code, parsed.host, secret, near) }
             paired = true
             refresh()
             Link.Connected
@@ -193,7 +194,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
             when (val answer = withContext(Dispatchers.IO) { bridge.ask() }) {
                 is PhoneBridge.Answer.Link -> {
                     val parsed = PairCode.parse(answer.link)
-                    if (parsed != null) join(parsed) else approve()
+                    if (parsed != null) join(parsed, answer.secret, near = answer.secret == null) else approve()
                 }
                 PhoneBridge.Answer.Away -> link = Link.Failed(Fail.Away)
                 PhoneBridge.Answer.NoPhone, PhoneBridge.Answer.Unpaired -> approve()
@@ -232,7 +233,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                 "waiting" -> continue
                 "approved" -> {
                     val parsed = found?.let { PairCode.parse(it) }
-                    if (parsed == null) link = Link.Failed(Fail.Other) else join(parsed)
+                    if (parsed == null) link = Link.Failed(Fail.Other) else join(parsed.copy(host = parsed.host?.takeIf { it in hub.store.hubs() }), near = true)
                     return
                 }
                 "denied" -> {
@@ -292,6 +293,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                 Voice.Heard.NoMic -> talk = Talk.Trouble(Problem.NoMic)
                 Voice.Heard.Nothing -> talk = Talk.Trouble(Problem.Unheard)
                 is Voice.Heard.Clip -> {
+                    val locked = getApplication<Application>().getSystemService(KeyguardManager::class.java).run { isKeyguardLocked || isDeviceLocked }
                     talk = Talk.Hearing
                     val text = try {
                         withContext(Dispatchers.IO) { hub.transcribe(heard.wav) }
@@ -306,7 +308,7 @@ class WatchModel(app: Application) : AndroidViewModel(app) {
                         talk = Talk.Trouble(Problem.Unheard)
                         return@launch
                     }
-                    turn(text) { hub.chat(text, spoken = true) }
+                    turn(text) { hub.chat(text, spoken = true, locked = locked) }
                 }
             }
         }

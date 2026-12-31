@@ -1,7 +1,6 @@
 package com.marcusrosado.diablo.assist
 
 import android.Manifest
-import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -316,10 +315,7 @@ class WakeService : Service() {
 
     /** His name was heard: hand the microphone to Talk, on screen when the phone is open. */
     fun answer(context: Context, name: String) {
-      val power = context.getSystemService(PowerManager::class.java)
-      val keys = context.getSystemService(KeyguardManager::class.java)
-      val open = power?.isInteractive == true && keys?.isKeyguardLocked != true
-      if (open && DiabloAssistService.reopen(type = false, listen = true, persona = name)) return
+      if (!Locked.now(context) && DiabloAssistService.reopen(type = false, listen = true, persona = name)) return
       val app = context.applicationContext
       Talk.begin(name)
       Talk.again = { Talk.hear(app) }

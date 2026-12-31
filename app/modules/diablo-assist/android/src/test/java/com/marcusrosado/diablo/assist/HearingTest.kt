@@ -76,7 +76,7 @@ class HearingTest {
   }
 
   private fun hearing(hub: FakeHub, question: Question? = null, plain: Boolean = true) =
-    Hearing({ thread(isDaemon = true) { it() } }, Wire(listOf(hub.base), "t"), question, plain)
+    Hearing({ thread(isDaemon = true) { it() } }, Wire(listOf(hub.base), "t", client()), question, plain)
 
   private fun until(what: () -> Boolean) {
     val from = System.nanoTime()
@@ -196,7 +196,7 @@ class HearingTest {
   /** Hears a line with the hub's reading of it along the way, and says after how many ms it ended. words are when the live recognizer got one more. */
   private fun ended(loud: (Int) -> Boolean, words: List<Int>, readAfter: Int?, reading: String, question: Question? = null): Int {
     val end = Endpoint()
-    val hearing = Hearing({ it() }, Wire(emptyList(), "t"), question, plain = question == null)
+    val hearing = Hearing({ it() }, Wire(emptyList(), "t", client()), question, plain = question == null)
     if (readAfter != null) hearing.early.reached()
     val readings = ArrayDeque<Pair<Int, Int>>()
     var had = 0

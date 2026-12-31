@@ -29,6 +29,8 @@ copy {
     into(File(faces, "faces"))
 }
 
+val wire = rootProject.file("../app/modules/diablo-wire/android")
+
 val signingStore = pick("DIABLO_WATCH_KEYSTORE", "").ifEmpty { null }?.let { File(if (it.startsWith("~/")) System.getProperty("user.home") + it.drop(1) else it) }?.takeIf { it.exists() }
 
 android {
@@ -39,8 +41,8 @@ android {
         applicationId = pick("DIABLO_APP_ID", "com.marcusrosado.diablo.next")
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         buildConfigField("String", "HUBS", "\"" + hubs.joinToString(",") + "\"")
     }
 
@@ -66,7 +68,11 @@ android {
         }
     }
     sourceSets {
-        getByName("main").assets.directories.add(faces.path)
+        getByName("main") {
+            assets.directories.add(faces.path)
+            kotlin.directories.add(File(wire, "src/main/java").path)
+        }
+        getByName("test").kotlin.directories.add(File(wire, "src/test/java").path)
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -104,6 +110,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.play.services.wearable)
+    implementation(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

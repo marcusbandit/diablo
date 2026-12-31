@@ -13,7 +13,7 @@ from .origin import LINE_ORIGIN, with_origin
 
 
 async def may_answer(question, origin, voice="", text="", choices=None):
-    """Whether an answer from this origin counts: a locked desktop only answers harmless questions, and the hub's own
+    """Whether an answer from this origin counts: a locked desktop or phone only answers harmless questions, and the hub's own
     token none that take a device he paired. voice, text and choices are of a line he said: a yes that costs something
     takes a voice the ears could tell (answering.unknown_voice)."""
     if questions.barred(question) or question and answering.unknown_voice(question, voice, text, choices):

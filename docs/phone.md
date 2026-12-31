@@ -52,6 +52,11 @@ from `~/.config/diablo/local.env`, and land in `expo.extra.hubs`. Real values ne
 repo; a build on a box without them still reaches any hub a pairing link names. Traffic is plain http over the
 tailnet, so cleartext is allowed (expo-build-properties).
 
+In `app/` a hub reached over plain http proves on each connection that it knows this device's token before a
+request with that token goes out on it (docs/api.md, The hub proves itself). `modules/diablo-wire` does that for every
+client in the app: React Native's and Expo's fetch, pictures, the assistant, trips and health. A download goes
+through the app's own fetch too (`src/download.ts`), since the one in expo-file-system makes its own client.
+
 Each round of the sync loop pings `/v1/health` on each hub in order and uses the first that
 answers, keeping how fast each one was for settings. The standby answers health only while the
 main hub is down (docs/standby.md), so the phone moves to it and back on its own.

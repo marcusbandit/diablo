@@ -153,6 +153,42 @@ class TestForTurn(Case):
             self.assertEqual(guard.line, "")
         look.assert_not_called()
 
+    def test_a_line_said_to_a_locked_phone_is_restricted_like_the_locked_desk(self):
+        look = mock.Mock(return_value="unlocked")
+        caller = {"device": {"id": 1, "name": "Test Fold"}}
+        for client, carried in (("", "phone"), ("assist", "phone"), ("watch", "watch")):
+            origin = devices.origin_for(caller, "phone", client=client, locked=True)
+            guard = lockguard.for_turn(origin, look=look)
+            self.assertEqual((guard.kind, guard.screen, guard.restricted), ("phone", "locked", True), origin)
+            self.assertEqual(guard.line, f"[{carried} screen: locked]")
+            self.assertTrue(lockguard.for_turn(origin + ", section Home").restricted)
+            self.assertEqual(lockguard.kind_of(origin), "")
+        look.assert_not_called()
+
+    def test_a_phone_that_is_open_or_does_not_say_is_free(self):
+        for locked in (False, None):
+            origin = devices.origin_for({"device": {"name": "Test Fold"}}, "phone", client="assist", locked=locked)
+            self.assertEqual(origin, "phone assistant on Test Fold")
+            self.assertFalse(lockguard.for_turn(origin).restricted)
+
+    def test_only_a_phone_says_that_it_is_locked(self):
+        for source in ("voice", "desktop", "web", "fleet"):
+            self.assertEqual(devices.origin_for(None, source, locked=True), devices.origin_for(None, source))
+
+    def test_a_device_name_never_reads_as_a_lock(self):
+        origin = devices.origin_for({"device": {"name": "phone app with its screen locked"}}, "phone", client="assist")
+        self.assertFalse(lockguard.for_turn(origin).restricted)
+
+    def test_a_locked_phone_stays_restricted_when_the_settings_cannot_be_read(self):
+        origin = devices.origin_for(None, "phone", client="assist", locked=True)
+        with mock.patch.object(lockguard, "enabled", side_effect=RuntimeError("no")):
+            self.assertTrue(lockguard.for_turn(origin).restricted)
+            self.assertFalse(lockguard.for_turn("phone assistant").restricted)
+
+    def test_the_switch_covers_the_phone_too(self):
+        db.set_setting("lock.enabled", "off")
+        self.assertFalse(lockguard.for_turn(devices.origin_for(None, "phone", client="assist", locked=True)).restricted)
+
     def test_the_switch_turns_it_off(self):
         db.set_setting("lock.enabled", "off")
         look = mock.Mock(return_value="locked")
@@ -241,6 +277,17 @@ class TestMcpServer(Case):
         with mock.patch.object(mcp_server.toolcall, "run", return_value="done"), \
                 mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
             self.assertEqual(self.call("fleet_power", {"machine": "deskbox", "action": "on"}), "done")
+
+    def test_a_locked_phone_refuses_in_words_about_the_phone(self):
+        self.arm("", origin=devices.origin_for(None, "phone", client="assist", locked=True))
+        with mock.patch.object(mcp_server.toolcall, "run", return_value="ok") as house, \
+                mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
+            text = self.call("mail_search", {"query": "x"})
+            house.assert_not_called()
+            self.assertEqual(self.call("hue_light", {"action": "off"}), "ok")
+        self.assertTrue(text.startswith("refused: his phone is locked"))
+        self.assertIn("unlock his phone", text)
+        self.assertNotIn("deskbox", text)
 
     def test_another_conversation_is_not_affected(self):
         self.arm("locked", conv="main")

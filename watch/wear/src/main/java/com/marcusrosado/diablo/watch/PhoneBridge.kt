@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit
  */
 class PhoneBridge(private val context: Context) {
     sealed interface Answer {
-        data class Link(val link: String) : Answer
+        /** secret: what only the hub, the phone and this watch know, when the hub makes one. */
+        data class Link(val link: String, val secret: String? = null) : Answer
         /** No phone with the Diablo app is in reach. */
         data object NoPhone : Answer
         /** The phone app is there but not paired itself. */
@@ -55,7 +56,7 @@ class PhoneBridge(private val context: Context) {
                 return Answer.NoPhone
             }
             val link = out.optString("link")
-            if (link.startsWith("diablo://pair")) return Answer.Link(link)
+            if (link.startsWith("diablo://pair")) return Answer.Link(link, out.optString("secret").ifBlank { null })
             return when (out.optString("error")) {
                 "unpaired" -> Answer.Unpaired
                 "away" -> Answer.Away

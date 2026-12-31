@@ -32,7 +32,8 @@ of what he is doing, the same colours as the phone's floating face.
 
 Lines from the watch carry `source: phone` and `client: watch`, so they stay in the main
 conversation and the hub's origin record names the watch app (hub/origin.py), and the brain is
-told the answer lands on a small screen.
+told the answer lands on a small screen. A spoken line also says whether the watch was locked when he said it, and
+a locked one may do only what the locked desk may (docs/api.md, Where a line came from).
 
 ## Reaching the hub
 
@@ -40,7 +41,9 @@ The hubs sit on the tailnet. The watch has no Tailscale of its own; its traffic 
 through the phone's Bluetooth proxy, which the phone's VPN carries. `watch/.../Net.kt` keeps the
 Bluetooth network requested while the app is on screen and tries, for every call, the route that
 worked last, then the phone, then whatever else is up (Wi-Fi), over each hub in order: the Pi, then
-the standby. Settings says which route is in use.
+the standby. Settings says which route is in use. On plain http a hub proves on each connection that it knows this
+watch's token before anything goes to it, whichever network that is (`HubProof.kt` in `app/modules/diablo-wire`,
+docs/api.md, The hub proves itself).
 
 The hub addresses are baked in at build time from `DIABLO_HUB_URL` and `DIABLO_STANDBY_URL`, the
 environment first and then `~/.config/diablo/local.env`, the same way the phone app does it. No
@@ -57,12 +60,15 @@ unpaired, Settings) starts on its own and says each step on his face:
    already, mints a code with `POST /v1/pair/code` on its own token and answers with the
    `diablo://pair` link.
 2. Connecting through your phone: the watch redeems the code with `POST /v1/pair` and gets a
-   device token of its own, like every app.
+   device token of its own, like every app. The phone hands over a long secret beside
+   the link when the hub makes one, and the watch pairs with that at the hub that proves it knows it.
 3. When no phone app answers (out of reach, an older phone build, not paired), the watch asks the
    hub instead: `POST /v1/pair/ask` puts an approval to the owner on the phone, the web app and the
    desktop (Telegram does not get it), and the watch shows the four digit number that approval names. One tap on Pair it
-   and the watch, polling `GET /v1/pair/ask/{id}`, gets the link and pairs. docs/api.md has both
-   endpoints.
+   and the watch, polling `GET /v1/pair/ask/{id}`, gets the link and pairs, with the hubs it was
+   built with. All of this goes only over the phone's Bluetooth, a VPN on the watch, or https; on Wi-Fi alone
+   the watch says it cannot reach the hub. The watch goes by the route here, and the hub proves itself
+   from the first call with the new token. docs/api.md has both endpoints.
 4. Connected, or a plain line saying what failed, with Retry.
 
 The Data Layer only connects apps signed with the same key, so the watch is signed with the phone

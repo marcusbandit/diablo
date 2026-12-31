@@ -67,7 +67,7 @@ His very next line settles the question. hub/plainyes.py reads it, with no model
 - What is left has to be known: the yes again, the words of the question or the command, or a request plainly about
   something else, such as the lights. Any other word is no yes.
 - "Sure" or "definitely" counts only when it stands alone or a yes follows, since both open many lines that are no yes.
-- Only his own line counts, sent from his apps, his voice or Telegram. The locked desk cannot give it. A line
+- Only his own line counts, sent from his apps, his voice or Telegram. The locked desk cannot give it, nor a line said to a locked phone. A line
   he says before the question reached him or was said to its end, after something else was asked or said, as a reply to another message, or to the
   other persona does not count either.
 

@@ -115,7 +115,8 @@ def _chat(conv):
 
 
 def his_rows(conv, now=None):
-    """His own lines in this conversation of the last hours, newest first, as (when, text). What he forwarded is not his."""
+    """His own lines in this conversation of the last hours, newest first, as (when, text). What he forwarded is not his,
+    and what was said to a locked screen orders nothing."""
     from . import approval
     from .outside import kept_beside
 
@@ -126,7 +127,7 @@ def his_rows(conv, now=None):
     found = []
     for row in rows:
         meta = kept_beside(row["meta"])
-        if meta.get("chat") != _chat(conv) or meta.get("forwarded") or meta.get("superseded_by") or not str(row["text"] or "").strip():
+        if meta.get("chat") != _chat(conv) or meta.get("forwarded") or meta.get("superseded_by") or approval.said_locked(meta) or not str(row["text"] or "").strip():
             continue
         if row["source"] not in approval.HIS and not approval.in_chat_app(meta):
             continue

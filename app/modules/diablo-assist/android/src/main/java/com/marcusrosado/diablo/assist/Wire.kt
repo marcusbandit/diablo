@@ -1,5 +1,6 @@
 package com.marcusrosado.diablo.assist
 
+import com.marcusrosado.diablo.wire.HubProof
 import java.io.Closeable
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -18,7 +19,7 @@ import okio.BufferedSource
  * between calls, so the pieces of a line, the line itself and its sound do not each wait for a new one. Every call
  * blocks: never on the main thread.
  */
-class Wire(private val bases: List<String>, private val token: String) {
+class Wire(private val bases: List<String>, private val token: String, private val client: OkHttpClient) {
   /** The hub that answered last, asked first from then on. */
   @Volatile var near: String? = null
     private set
@@ -151,7 +152,9 @@ class Wire(private val bases: List<String>, private val token: String) {
     private const val RUNNING = 409
     private val WAIT_CODES = setOf(429, 502, 503, 504)
 
-    private val client = OkHttpClient.Builder()
+    /** The one client of every line: proof has each hub prove itself before anything goes to it. */
+    fun client(proof: HubProof): OkHttpClient = OkHttpClient.Builder()
+      .addNetworkInterceptor(proof)
       .connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS)
       .writeTimeout(20, TimeUnit.SECONDS)
       .connectionPool(ConnectionPool(6, 60, TimeUnit.SECONDS))

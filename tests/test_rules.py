@@ -232,6 +232,8 @@ class TestRoot(Case):
         self.says("restart nginx with sudo")
         lockguard.arm("main", lockguard.Guard(kind="voice", screen="locked", restricted=True))
         self.refused("sudo systemctl restart nginx", "unlock")
+        lockguard.arm("main", lockguard.Guard(kind="phone", screen="locked", restricted=True, host="watch"))
+        self.refused("sudo true", "his watch is locked", "unlock his watch")
         lockguard.arm("main", lockguard.Guard())
         self.allowed("sudo systemctl restart nginx")
 

@@ -119,6 +119,7 @@ GET /v1/pictures pictures require_token
 GET /v1/pins list_pins require_token
 GET /v1/proactive proactive_view require_token
 GET /v1/profile read_profile require_token
+GET /v1/proof prove open
 GET /v1/publish publish require_token
 GET /v1/publish/pages/{artifact} look require_token
 GET /v1/questions list_questions require_token

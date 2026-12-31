@@ -1,6 +1,8 @@
 package com.marcusrosado.diablo.assist
 
+import com.marcusrosado.diablo.wire.HubProof
 import java.io.BufferedInputStream
+import java.io.File
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -14,7 +16,7 @@ import org.json.JSONObject
  * A hub on a real socket that answers what a test tells it to and keeps connections open like the real one. A write that
  * throws Cut breaks the connection there, in the middle of the answer.
  */
-class FakeHub(at: Int = 0, private val answer: (Asked) -> Answered) : AutoCloseable {
+class FakeHub(at: Int = 0, private val knows: Boolean = true, private val answer: (Asked) -> Answered) : AutoCloseable {
   class Cut : Exception()
 
   class Asked(val path: String, val headers: Map<String, String>, val body: ByteArray) {
@@ -53,6 +55,11 @@ class FakeHub(at: Int = 0, private val answer: (Asked) -> Answered) : AutoClosea
     while (true) {
       val first = line(input) ?: break
       val headers = generateSequence { line(input)?.ifEmpty { null } }.associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+      if (first.split(' ')[1].startsWith(HubProof.PATH)) {
+        out.write(proof(first))
+        out.flush()
+        continue
+      }
       val asked = Asked(first.split(' ')[1], headers, input.readNBytes(headers["content-length"]?.toInt() ?: 0))
       this.asked.add(asked)
       val said = answer(asked)
@@ -77,6 +84,13 @@ class FakeHub(at: Int = 0, private val answer: (Asked) -> Answered) : AutoClosea
     socket.close()
   }
 
+  private fun proof(asked: String): ByteArray {
+    val nonce = asked.substringAfter("nonce=").take(32)
+    val key = listOf("token", "t").map(HubProof::key).firstOrNull { HubProof.mark(it, "app", nonce) in asked }
+    val body = key?.takeIf { knows }?.let { "{\"proof\":\"${HubProof.mark(it, "hub", nonce)}\"}" } ?: "{}"
+    return "HTTP/1.1 ${if (key == null || !knows) 403 else 200} X\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray()
+  }
+
   private fun line(input: BufferedInputStream): String? {
     val out = StringBuilder()
     while (true) {
@@ -92,3 +106,6 @@ class FakeHub(at: Int = 0, private val answer: (Asked) -> Answered) : AutoClosea
     open.forEach { it.close() }
   }
 }
+
+/** The app's own client, with a memory that starts empty. */
+fun client() = Wire.client(HubProof(File.createTempFile("hub-proof", null).apply { deleteOnExit() }))

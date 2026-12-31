@@ -2,12 +2,19 @@ package com.marcusrosado.diablo.watch
 
 import android.content.Context
 import android.os.Build
+import com.marcusrosado.diablo.wire.HubProof
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody
+import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URLEncoder
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
  * The hub's API as the watch uses it: the same calls and the same pairing as the phone app
@@ -26,6 +33,15 @@ class Hub(context: Context) {
 
     private class Answer(val code: Int, val body: ByteArray)
 
+    private class Body(private val data: ByteArray, private val type: String, private val sending: () -> Unit) : RequestBody() {
+        override fun contentType() = type.toMediaType()
+        override fun contentLength() = data.size.toLong()
+        override fun writeTo(sink: BufferedSink) {
+            sending()
+            sink.write(data)
+        }
+    }
+
     private fun call(
         method: String,
         path: String,
@@ -35,6 +51,8 @@ class Hub(context: Context) {
         readMs: Int = 15_000,
         headers: Map<String, String> = emptyMap(),
         hubs: List<String> = store.hubs(),
+        secret: String? = null,
+        near: Boolean = false,
     ): ByteArray {
         val token = store.token
         if (auth && token == null) throw Unpaired()
@@ -42,29 +60,18 @@ class Hub(context: Context) {
         var last: Failure = Away()
         var busy = false
         val done = mutableSetOf<String>()
-        for (route in net.routes(hubs)) {
+        for (route in net.routes(hubs).filter { !near || it.near }) {
             if (route.base in done) continue
+            val url = (route.base + path).toHttpUrlOrNull() ?: continue
             var sent = false
             val answer = try {
-                val conn = net.open(route, path)
-                try {
-                    conn.requestMethod = method
-                    conn.readTimeout = readMs
-                    if (auth) conn.setRequestProperty(TOKEN_HEADER, token)
-                    headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-                    if (body != null) {
-                        conn.doOutput = true
-                        conn.setRequestProperty("Content-Type", type)
-                        conn.setFixedLengthStreamingMode(body.size)
-                        conn.outputStream.use { it.write(body) }
-                        sent = true
-                    }
-                    val code = conn.responseCode
-                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    Answer(code, stream?.use { it.readBytes() } ?: ByteArray(0))
-                } finally {
-                    conn.disconnect()
-                }
+                val ask = Request.Builder().url(url).method(method, body?.let { Body(it, type) { sent = true } })
+                    .apply { if (auth) header(HubProof.TOKEN_HEADER, token!!) }
+                    .apply { headers.forEach { (k, v) -> header(k, v) } }
+                    .apply { secret?.let { tag(HubProof.Secret::class.java, HubProof.Secret(it)) } }
+                    .build()
+                net.client(route).newBuilder().readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS).build()
+                    .newCall(ask).execute().use { Answer(it.code, it.body?.bytes() ?: ByteArray(0)) }
             } catch (e: SocketTimeoutException) {
                 val connecting = e.message?.contains("connect", ignoreCase = true) == true
                 net.forget(route)
@@ -107,18 +114,22 @@ class Hub(context: Context) {
         null
     }
 
-    private fun json(method: String, path: String, body: JSONObject? = null, readMs: Int = 15_000, auth: Boolean = true, hubs: List<String> = store.hubs()): JSONObject {
-        val bytes = call(method, path, body?.toString()?.toByteArray(), readMs = readMs, auth = auth, hubs = hubs)
+    private fun json(method: String, path: String, body: JSONObject? = null, readMs: Int = 15_000, auth: Boolean = true, hubs: List<String> = store.hubs(), secret: String? = null, near: Boolean = false): JSONObject {
+        val bytes = call(method, path, body?.toString()?.toByteArray(), readMs = readMs, auth = auth, hubs = hubs, secret = secret, near = near)
         val text = bytes.toString(Charsets.UTF_8)
         return if (text.isBlank()) JSONObject() else JSONObject(text)
     }
 
-    /** Pairs with a one-time code, the way every app does. host is a hub a pairing link named. */
-    fun pair(code: String, host: String?) {
+    /**
+     * Pairs with a one-time code, the way every app does. host is a hub a pairing link named. secret goes
+     * in place of the code when the hub made one, to a hub that shows it knows it. near: only over a route that is near.
+     */
+    fun pair(code: String, host: String?, secret: String? = null, near: Boolean = false) {
         val hubs = (listOfNotNull(host) + store.hubs()).distinct()
         val name = Build.MODEL.ifBlank { "Watch" }
-        val out = json("POST", "/v1/pair", JSONObject().put("code", code).put("name", name), auth = false, hubs = hubs)
+        val out = json("POST", "/v1/pair", JSONObject().put("code", secret ?: code).put("name", name), auth = false, hubs = hubs, secret = secret, near = near)
         val token = out.optString("token").ifBlank { throw Refused(500, "no token") }
+        if (secret != null) net.proof.keep(token)
         store.token = token
         store.deviceId = out.optJSONObject("device")?.optInt("id") ?: 0
         store.deviceName = out.optJSONObject("device")?.optString("name")?.ifBlank { null } ?: name
@@ -130,14 +141,14 @@ class Hub(context: Context) {
 
     fun pairAsk(): Ticket {
         val name = Build.MODEL.ifBlank { "Watch" }
-        val out = json("POST", "/v1/pair/ask", JSONObject().put("name", name), auth = false)
+        val out = json("POST", "/v1/pair/ask", JSONObject().put("name", name), auth = false, near = true)
         val id = out.optString("id").ifBlank { throw Refused(500, "no request") }
         return Ticket(id, out.optString("match"), out.optInt("ttl", 600).coerceIn(30, 3_600))
     }
 
     /** Where a pairing request stands: waiting, approved (with its link), denied, expired or unknown. */
     fun pairAskState(id: String): Pair<String, String?> {
-        val out = json("GET", "/v1/pair/ask/${enc(id)}", auth = false)
+        val out = json("GET", "/v1/pair/ask/${enc(id)}", auth = false, near = true)
         return out.optString("state", "unknown") to out.optString("link").ifBlank { null }
     }
 
@@ -173,8 +184,8 @@ class Hub(context: Context) {
         return Reminder.list(out.optJSONArray("reminders"))
     }
 
-    /** One turn in the main conversation, from the watch. */
-    fun chat(text: String, spoken: Boolean, clientId: String = newId()): Reply {
+    /** One turn in the main conversation, from the watch. locked: whether the watch was locked when he said it, null for a typed line. */
+    fun chat(text: String, spoken: Boolean, locked: Boolean? = null, clientId: String = newId()): Reply {
         val body = JSONObject()
             .put("text", text)
             .put("section", SECTION)
@@ -183,6 +194,7 @@ class Hub(context: Context) {
             .put("input", if (spoken) "voice" else "typed")
             .put("client_id", clientId)
         if (spoken) body.put("transcript", "hub")
+        locked?.let { body.put("locked", it) }
         return Reply.from(json("POST", "/v1/chat", body, readMs = TURN_MS))
     }
 
@@ -220,7 +232,6 @@ class Hub(context: Context) {
     val route: String? get() = net.current?.via
 
     companion object {
-        const val TOKEN_HEADER = "X-Diablo-Token"
         const val SLOW = "slow"
         const val DROPPED = "dropped"
         const val SECTION = "diablo"

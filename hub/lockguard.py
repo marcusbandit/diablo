@@ -2,9 +2,11 @@
 
 Nobody is verified at the keyboard while the screen is locked, and the room microphone turns noise
 and other voices into commands. So a turn spoken at his desk, or sent from the desktop app on
-the desktop box, runs with a short allowlist of tools while the lock is up. Phone and Telegram are
-separate trusted channels and never restricted here. The desktop box is the lock.host setting, else
-the desktop in DIABLO_FLEET (hub/fleet.py); a hub with neither has no desk to lock.
+the desktop box, runs with a short allowlist of tools while the lock is up. A line said to a locked
+phone or watch runs with the same one: the phone says so with the line (docs/api.md, "Where a line came
+from"), and its origin carries it. Anything else from the phone, and Telegram, is never restricted here.
+The desktop box is the lock.host setting, else the desktop in DIABLO_FLEET (hub/fleet.py); a hub with
+neither has no desk to lock.
 
 The lock state comes from the desktop box itself, two signals in one call:
 
@@ -41,7 +43,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import tools
-from .doors import KINDS, SPOKEN_ON, clean_host, spoken
+from .doors import CARRIED, KINDS, PHONE, SPOKEN_ON, clean_host, locked_phone, spoken
 from .part import READ
 
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
@@ -336,6 +338,9 @@ def for_turn(origin, look=None):
     try:
         if not enabled():
             return Guard(origin=origin)
+        carried = locked_phone(origin)
+        if carried:
+            return Guard(kind=PHONE, screen="locked", restricted=True, origin=origin, host=carried)
         kind = kind_of(origin)
         if not kind:
             return Guard(origin=origin)
@@ -353,7 +358,8 @@ def for_turn(origin, look=None):
             kind = kind_of(origin)
         except Exception:
             pass
-        return Guard(kind=kind, screen="unknown", restricted=kind == "voice", origin=origin)
+        carried = locked_phone(origin)
+        return Guard(kind=PHONE if carried else kind, screen="unknown", restricted=bool(carried) or kind == "voice", origin=origin, host=carried)
 
 
 def settle():
@@ -573,6 +579,10 @@ def reason(name, screen="locked", where="", kind=""):
         return "refused: he had not finished his line, so nothing is done for it."
     if kind == RELAYED:
         return RELAYED_REASON.format(called=owner.called(), name=name)
+    if kind == PHONE:
+        carried = where if where in CARRIED.values() else PHONE
+        return (f"refused: his {carried} is locked, and a line said to it may not use {name} until {owner.called()} unlocks it. "
+                f"Tell him in a line that he needs to unlock his {carried} first and ask again, or to ask from Telegram.")
     shown = "locked" if screen != "unknown" else "of unknown state, so it counts as locked"
     return (f"refused: {where or host() or 'the desktop'}'s screen is {shown}, and turns from it may not use {name} until {owner.called()} unlocks it. "
             "Tell him in a line that he needs to unlock first, or to ask from his phone or Telegram.")

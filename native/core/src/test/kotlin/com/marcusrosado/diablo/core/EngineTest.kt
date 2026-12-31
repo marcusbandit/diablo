@@ -284,4 +284,25 @@ class EngineTest {
         assertEquals(Link.UNPAIRED, e.state.value.link)
         assertTrue(e.state.value.talk().isEmpty())
     }
+
+    @Test
+    fun aHubThatDoesNotKnowThisPhoneGetsNothing() = runBlocking {
+        val e = paired()
+        hub.down()
+        hub.knows = false
+        hub.asked.clear()
+        hub.up()
+        e.reconnect()
+        e.until("offline") { it.link == Link.OFFLINE }
+        e.send("for the hub only")
+        e.until("queued") { it.talk().size == 1 }
+        delay(600)
+        assertTrue(hub.asked.all { it.path == "/v1/health" })
+        hub.down()
+        hub.knows = true
+        hub.up()
+        e.reconnect()
+        e.until("given") { hub.messages.any { m -> m.text("text") == "for the hub only" } }
+        Unit
+    }
 }

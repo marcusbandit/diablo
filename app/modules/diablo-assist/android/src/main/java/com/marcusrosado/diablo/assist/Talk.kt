@@ -566,6 +566,7 @@ object Talk {
       Heard.Silenced -> return missed(context, "Another app has the microphone, sir.")
       Heard.Broken -> return missed(context, "I couldn't open the microphone, sir.")
     }
+    val locked = Locked.now(context)
     points.mark("speech_end", clip.endedAt)
     points.mark("turn_end")
     Chime.play(Chime.Sound.DONE)
@@ -611,7 +612,7 @@ object Talk {
     val line = words(context).fix(text)
     val sent = ahead.take(text)?.let { counts(wire, it, line, clip.endedAt) }
     main.post {
-      if (mine == turn) send(context, line, heardBy, timed, wire, points, sent) else sent?.grip?.cancel()
+      if (mine == turn) send(context, line, heardBy, timed, locked, wire, points, sent) else sent?.grip?.cancel()
     }
   }
 
@@ -619,7 +620,7 @@ object Talk {
   private fun goAhead(context: Context, wire: Wire, hearing: Hearing, text: String): Hearing.Sent? {
     val base = wire.near ?: return null
     if (!hearing.takesAhead || waiting || open.isNotEmpty()) return null
-    val line = HubLink.line(words(context).fix(text), persona, HubLink.HEARD_BY_HUB)
+    val line = HubLink.line(words(context).fix(text), persona, HubLink.HEARD_BY_HUB, locked = Locked.now(context))
     val withScreen = if (screenSent) null else screen
     val grip = Wire.Grip()
     val answer = Answer(go) { on -> HubLink.follow(wire, line, withScreen, ahead = base, grip = grip, on = on) }
@@ -805,12 +806,12 @@ object Talk {
 
   /**
    * Sends a line, with the screen if it is the session's first, and shows and speaks the reply while it comes.
-   * heardBy names what turned his speech into the words; a typed line has none. timed goes with an answer in practice.
-   * sent is the line when it went ahead already.
+   * heardBy names what turned his speech into the words; a typed line has none. timed goes with an answer in practice,
+   * and locked, whether the phone was locked when he said it, with every spoken line. sent is the line when it went ahead already.
    */
-  fun send(context: Context, text: String, heardBy: String? = null, timed: Timed? = null) = send(context, text, heardBy, timed, null, null, null)
+  fun send(context: Context, text: String) = send(context, text, null, null, null, null, null, null)
 
-  private fun send(context: Context, text: String, heardBy: String?, timed: Timed?, wire: Wire?, points: Points?, sent: Hearing.Sent?) {
+  private fun send(context: Context, text: String, heardBy: String?, timed: Timed?, locked: Boolean?, wire: Wire?, points: Points?, sent: Hearing.Sent?) {
     val words = text.trim()
     if (words.isEmpty()) return
     stopHearing()
@@ -826,7 +827,7 @@ object Talk {
     } catch (e: Exception) {
       return trouble(app, e)
     }
-    val t = Telling(mine, sent?.line ?: HubLink.line(words, persona, heardBy, timed), way, points)
+    val t = Telling(mine, sent?.line ?: HubLink.line(words, persona, heardBy, timed, locked), way, points)
     telling = t
     points?.mark("hub_sent", sent?.at ?: System.currentTimeMillis())
     HubLink.hold(app, t.line)

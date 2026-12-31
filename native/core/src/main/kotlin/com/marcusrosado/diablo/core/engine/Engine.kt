@@ -23,6 +23,7 @@ import com.marcusrosado.diablo.core.text
 import com.marcusrosado.diablo.core.texts
 import com.marcusrosado.diablo.core.whole
 import com.marcusrosado.diablo.core.words
+import com.marcusrosado.diablo.wire.HubProof
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -122,7 +123,7 @@ class EngineOptions(
     val secrets: Secrets,
     val deviceName: String,
     val files: File,
-    val client: OkHttpClient = Hub.shared,
+    val client: OkHttpClient = Hub.shared.newBuilder().addNetworkInterceptor(HubProof(File(files, "hub-proof"))).build(),
     val aloud: ReadAloud = ReadAloud.Silent,
     val linked: (hubs: List<String>, token: String?) -> Unit = { _, _ -> },
     val later: (Boolean) -> Unit = {},
