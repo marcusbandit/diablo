@@ -225,6 +225,8 @@ def calm(kind, arguments):
 def desk_step(job, arguments):
     """Why this call of the steps tool is no ordinary step of the job, or "" when it is."""
     steps, window = steps_of(arguments), window_of(arguments)
+    if arguments.get("ask_first"):
+        return "it asks him first"
     if not steps:
         return "it names no steps"
     if not window or NO_WINDOW.match(window) or TERMINALS.search(window):

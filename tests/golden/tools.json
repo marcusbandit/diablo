@@ -4793,6 +4793,10 @@
         "do"
        ]
       }
+     },
+     "ask_first": {
+      "type": "boolean",
+      "description": "true when an answer said to ask him first: the step then waits for his yes"
      }
     },
     "required": [
