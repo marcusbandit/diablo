@@ -224,6 +224,8 @@ object S {
     object Dates {
         const val empty = "Nothing planned, sir."
         const val free = "Nothing planned"
+        const val past = "Past days are not kept"
+        const val far = "Too far ahead to know"
         const val earlier = "Previous month"
         const val later = "Next month"
         const val today = "Back to today"

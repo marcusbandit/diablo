@@ -63,8 +63,7 @@ private fun rememberDates(): Read {
     val agenda = room("agenda", "/v1/calendars/agenda?days=$AHEAD", PANEL)
     val panel = room("panel:$PANEL", "/v1/sections/$PANEL/panel", PANEL)
     val today = LocalDate.now()
-    val off = agenda.failed && !panel.failed && panel.data != null
-    val dates = remember(agenda.data, panel.data, off, today) { readDates(agenda.data.takeUnless { off }, panel.data, today) }
+    val dates = remember(agenda.data, panel.data, today) { readDates(agenda.data, panel.data, today) }
     return Read(dates, agenda.failed && panel.failed)
 }
 
@@ -165,17 +164,28 @@ private val LANE = 8.dp
 @Composable
 private fun Agenda(dates: Dates, month: YearMonth, picked: LocalDate?, onOpen: (Dated) -> Unit) {
     val days = remember(dates, month, picked) { if (picked != null) listOf(picked to dates.on(picked)) else agendaFor(dates, month) }
-    if (days.isEmpty()) Say(if (dates.entries.isEmpty() && dates.plans.isEmpty()) S.Dates.empty else S.Dates.free, Type.title, Modifier.padding(horizontal = 4.dp, vertical = 12.dp))
+    if (days.isEmpty()) Say(if (dates.entries.isEmpty() && dates.plans.isEmpty()) S.Dates.empty else noneOn(month.atEndOfMonth(), dates), Type.title, Modifier.padding(horizontal = 4.dp, vertical = 12.dp))
     for ((day, rows) in days) key(day) {
         val title = titleOf(day, dates.today)
-        if (rows.isEmpty()) Column(Modifier.padding(horizontal = 4.dp)) { Headed(title) { Say(S.Dates.free, Type.title) } }
-        else Entries(rows.map { e -> datedEntry(e, dates.today) { onOpen(e) } }, title = title)
+        if (rows.isEmpty()) Column(Modifier.padding(horizontal = 4.dp)) { Headed(title) { Say(noneOn(day, dates), Type.title) } }
+        else Entries(rows.map { e -> datedEntry(e, day, dates.today) { onOpen(e) } }, title = title)
     }
 }
 
-private fun datedEntry(e: Dated, today: LocalDate, onClick: () -> Unit) = Entry(
-    e.title, listOfNotNull(kindName(e.kind).takeIf { e.kind != "event" }, if (e.long) S.Dates.until(shortDay(e.until, today)) else null, e.source.ifEmpty { null }).joinToString(", "),
-    lead = { Spot(inkOf(e.kind), 12.dp) }, trail = e.at?.let { { Say("$it", Type.sub.quiet.tabular) } },
+private fun noneOn(day: LocalDate, dates: Dates) = when {
+    day < dates.today -> S.Dates.past
+    day > dates.seen -> S.Dates.far
+    else -> S.Dates.free
+}
+
+private fun datedEntry(e: Dated, day: LocalDate, today: LocalDate, onClick: () -> Unit) = Entry(
+    e.title,
+    listOfNotNull(
+        kindName(e.kind).takeIf { e.kind != "event" },
+        if (e.long) S.Dates.until(e.end?.takeIf { e.at != null && day == e.until }?.toString() ?: shortDay(e.until, today)) else null,
+        e.source.ifEmpty { null },
+    ).joinToString(", "),
+    lead = { Spot(inkOf(e.kind), 12.dp) }, trail = e.at?.takeIf { day == e.day }?.let { { Say("$it", Type.sub.quiet.tabular) } },
     under = if (e.unconfirmed) ({ Tag(S.Dates.unconfirmed, Tint.attention) }) else null, run = onClick,
 )
 
@@ -200,7 +210,7 @@ private fun clear(color: Color) = 0.299f * color.red + 0.587f * color.green + 0.
 private fun Study(dates: Dates) {
     var which by rememberSaveable { mutableStateOf<Long?>(null) }
     val plan = dates.plan(which) ?: return
-    Shows(plan.name.takeUnless { plan.real })
+    Shows(if (plan.real) null else "What-if ${plan.name}")
     if (dates.plans.size > 1) Flow { for (p in dates.plans) Pick(if (p.real) S.Dates.real else p.name, p.id == plan.id) { which = p.id } }
     key(plan.id) {
         var chosen by rememberSaveable { mutableStateOf<String?>(null) }
