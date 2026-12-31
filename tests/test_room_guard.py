@@ -313,6 +313,7 @@ class TestGuard(unittest.TestCase):
         again = self.guard(where=None)
         again.resume()
         self.until(lambda: again.last["told"])
+        self.until(lambda: (again._read().get("last") or {}).get("told"))
         self.assertEqual((again.desk.calls[0], again.hub.said[0][0]), ("lock", service.SAYS["locked"]))
         once_more = self.guard(where=None)
         once_more.resume()

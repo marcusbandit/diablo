@@ -3,7 +3,7 @@ p=$(cat)
 if [ "$1" = bash ]; then
     case "$DIABLO_SESSION_KEY$p" in
         [!{]*ssh* | [!{]*scp* | [!{]*sftp* | [!{]*rsync*) ;;
-        *sudo* | *doas* | *pkexec* | *run0* | *machinectl* | *systemd-run* | *root* | *"su "* | *'su"'* | *'su\'* | *merge* | *worktree* | *.t3* | *"t3 "* | *t3_* | *.delete* | *.remove* | *commit* | *push* | *"git am"* | *"git tag"* | *"gh "* | *github.com* | *v1/questions* | *v1/chat* | *deviceask* | *"sleep "*) ;;
+        *sudo* | *doas* | *pkexec* | *run0* | *machinectl* | *systemd-run* | *root* | *"su "* | *'su"'* | *'su\'* | *merge* | *worktree* | *.t3* | *"t3 "* | *t3_* | *.delete* | *.remove* | *commit* | *push* | *"git am"* | *"git tag"* | *gh* | *github.com* | *v1/questions* | *v1/chat* | *deviceask* | *"sleep "*) ;;
         *) exit 0 ;;
     esac
 fi

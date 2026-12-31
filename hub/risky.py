@@ -14,7 +14,7 @@ import shlex
 import subprocess
 from typing import NamedTuple
 
-from . import sandbox, shellread, tools
+from . import ghline, sandbox, shellread, tools
 
 T3 = re.compile(r"^mcp__t3-(.+?)__(\w+)$")
 T3_DELETE = re.compile(r"^(?:t3_)?(?:(project|thread|worktree)s?_(?:delete|remove)|(?:delete|remove)_(project|thread|worktree)s?)$")
@@ -24,8 +24,11 @@ MERGE_LABEL = "automerge"
 GRAPHQL_MERGE = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\b")
 API_MERGE = re.compile(r"repos/([^/\s'\"]+/[^/\s'\"]+)/(?:pulls/([^/\s'\"]+)/merge|merges)\b")
 API_LABEL = re.compile(r"repos/([^/\s'\"]+/[^/\s'\"]+)/(?:issues|pulls)/([^/\s'\"]+)(?:/labels)?\b")
+API_WORDS = re.compile(r"/(?:issues|pulls)/[^/\s'\"]+/(?!labels)\w")
 FILE_TOOLS = {"rm", "rmdir", "mv", "cp", "chown", "chmod", "chgrp", "tee", "ln", "touch", "install", "dd", "sh", "bash", "zsh", "python", "python3", "truncate",
               "shred", "mkdir", "tar", "unzip", "rsync", "make", "sed", "chattr", "setfacl"}
+READ_MAX = 1 << 18
+NAMED_HERE = re.compile(r"(?:^|[;&|\n])\s*GH_REPO=[\w./-]+\s+gh\b")
 MODE = re.compile(r"^\d+$")
 PULL_URL = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
@@ -105,8 +108,14 @@ def merge(repo, number, instead):
 
 def in_shell(text, host="", cwd=""):
     out = []
-    for command in shellread.read(text, host, cwd):
-        out += in_command(command)
+    commands = shellread.read(text, host, cwd)
+    if any(command.name == "gh" and "graphql" in command.words for command in commands) and any(
+            GRAPHQL_MERGE.search(" ".join((*command.words, command.stdin))) for command in commands if command.name not in READERS or command.into):
+        raise Unclear("merge", "write it as gh pr merge <number> -R owner/name")
+    loose = "GH_REPO" in NAMED_HERE.sub(" ", text)
+    wrote = {shellread.joined(command.cwd, name): " ".join((*command.words, command.stdin, *command.runs)) for command in commands for name, _ in command.into}
+    for command in commands:
+        out += in_command(command, loose, wrote)
     return out
 
 
@@ -129,7 +138,7 @@ def speaks_for_him(name, words, line):
     return bool(COMPLETIONS.search(line) and (HUB.search(line) or own and own in line))
 
 
-def in_command(command):
+def in_command(command, loose=False, wrote=None):
     out = []
     if command.root:
         fed = ("<", *filter(None, (command.stdin or command.fed, *command.reads))) if command.stdin or command.fed or command.reads else ()
@@ -139,7 +148,7 @@ def in_command(command):
     name, words = command.name, list(command.words)
     line = " ".join(words)
     if name == "gh":
-        out += in_gh(command, words[1:])
+        out += in_gh(command, words[1:], loose, wrote)
     elif name not in READERS and "github.com" in line:
         out += by_api(command, line + " " + command.stdin)
     if name not in READERS and T3_WORD.search(line):
@@ -164,57 +173,67 @@ def names_here(command):
     return command.words[0].startswith(("./", "../")) or any("/" in word and "://" not in word and not word.startswith("@") and " " not in word for word in given)
 
 
-def labels(words):
+def labels(line):
     """Every label a gh command gives."""
-    out = []
-    for at, word in enumerate(words):
-        name, eq, value = word.partition("=")
-        if name in ("--add-label", "--label", "-l"):
-            out += (value if eq else words[at + 1] if at + 1 < len(words) else "").lower().split(",")
-        elif re.match(r"-l\w", word):
-            out += word[2:].lower().split(",")
-    return [label.strip() for label in out]
+    return [label.strip() for name, value in line.options if name in ("--add-label", "--label", "-l") for label in value.lower().split(",")]
 
 
-def in_gh(command, words):
-    words, repo = list(words), shellread._option(words, ("-R", "--repo")) or dict(command.env).get("GH_REPO", "")
-    plain = [word for word in words if not word.startswith("-")]
-    if words[:1] == ["api"] or plain[:1] == ["api"]:
-        return by_api(command, " ".join(words) + " " + command.stdin)
-    group = next((word for word in plain if word in ("pr", "issue")), "")
-    verb = next(iter(plain[plain.index(group) + 1:]), "") if group else ""
-    labelled = MERGE_LABEL in labels(words)
-    if "--disable-auto" in words or "--help" in words or (group, verb) != ("pr", "merge") and not labelled:
+def in_gh(command, words, loose=False, wrote=None):
+    line = ghline.read(words)
+    if line.group == "api":
+        text = " ".join((*words, command.stdin))
+        if "graphql" in line.rest or API_LABEL.search(text) and not API_WORDS.search(text):
+            text = " ".join((text, *in_files(command, line, wrote or {})))
+        return by_api(command, text, line.asks)
+    if line.group == "alias" and (line.verb == "import" or line.verb == "set" and "-" in line.rest):
+        raise Unclear("merge", "set one alias at a time: gh alias set <name> '<what it runs>'")
+    if line.alias:
+        return in_shell(line.alias, command.host, command.cwd)
+    repo = line.last("-R", "--repo") or dict(command.env).get("GH_REPO", "")
+    labelled = MERGE_LABEL in labels(line)
+    if line.has("--disable-auto") or line.has("--help", "-h") or (line.group, line.verb) != ("pr", "merge") and not labelled:
         return []
-    if labelled and verb in ("create", "new"):
+    if labelled and line.verb in ("create", "new"):
         raise Unclear("merge", f"open it without the {MERGE_LABEL} label; merging it is a step of its own, gh pr merge <number> -R owner/name")
-    if verb not in ("merge", "edit"):
+    if line.verb not in ("merge", "edit"):
         return []
-    rest = words[words.index(verb) + 1:]
-    link = PULL_URL.search(" ".join(rest))
+    link = PULL_URL.search(" ".join(line.rest))
     if link:
         return [merge(link[1], link[2], "")]
-    number = next((word.lstrip("#") for word in without_values(rest) if word.lstrip("#").isdigit()), "")
+    if loose and not line.last("-R", "--repo"):
+        raise Unclear("merge", "write it as gh pr merge <number> -R owner/name")
+    number = next((word.lstrip("#") for word in line.rest if word.lstrip("#").isdigit()), "")
     return [merge(repo or origin(command), number, "write it as gh pr merge <number> -R owner/name")]
 
 
-GH_VALUED = {"-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email", "--match-head-commit",
-             "--add-label", "--remove-label", "--title", "--base", "-B", "--add-assignee", "--add-reviewer", "-m", "--milestone"}
+def in_files(command, line, wrote):
+    """What the files hold that `gh api` is told to send. wrote is what this same line puts in a file first."""
+    given = [value if name == "--input" else value.partition("=")[2][1:] for name, value in line.options
+             if name == "--input" or name in ("-F", "--field") and value.partition("=")[2].startswith("@")]
+    for run in command.runs:
+        for each in shellread.read(run, command.host, command.cwd):
+            given += [*each.reads, *(word for word in each.words[1:] if each.name in ("cat", "head", "tail") and not word.startswith("-") and not word.isdigit())]
+    if any(path in ghline.STDIN for path in given):
+        yield command.fed
+        given += [*command.reads, *(word for word in command.fed.split() if "/" in word or "." in word)]
+    sure = {path for path in given if path not in command.fed.split()}
+    for path in given:
+        if path in ghline.STDIN:
+            continue
+        if (put := wrote.get(shellread.joined(command.cwd, path))) is not None:
+            yield put
+            continue
+        try:
+            if command.host or "$" in path:
+                raise OSError(path)
+            with sandbox.opened(shellread.joined(command.cwd, path)) as handle:
+                yield handle.read(READ_MAX).decode(errors="replace")
+        except OSError:
+            if path in sure:
+                raise Unclear("merge", "write what is sent in the line itself, so it can be read first")
 
 
-def without_values(words):
-    out, skip = [], False
-    for word in words:
-        if skip:
-            skip = False
-        elif word in GH_VALUED:
-            skip = True
-        elif not word.startswith("-"):
-            out.append(word)
-    return out
-
-
-def by_api(command, text):
+def by_api(command, text, asks=""):
     if GRAPHQL_MERGE.search(text):
         raise Unclear("merge", "write it as gh pr merge <number> -R owner/name")
     asked = API_MERGE.search(text) or MERGE_LABEL in text.lower() and API_LABEL.search(text)
@@ -222,8 +241,7 @@ def by_api(command, text):
         return []
     if not asked[2]:
         raise Unclear("merge", "merge through a pull request: gh pr merge <number> -R owner/name")
-    if re.search(r"(?:-X|--method|--request)[ =]?GET\b", text) or command.name == "gh" and not re.search(
-            r"(?:-X|--method|--request)[ =]?(?:PUT|POST)\b|(?:^| )(?:-f|-F|--field|--raw-field|--input)\b", text, re.I):
+    if asks == "GET" or not asks and re.search(r"(?:-X|--method|--request)[ =]?GET\b", text):
         return []
     repo = asked[1]
     if repo.startswith(("{", ":")):

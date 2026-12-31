@@ -248,10 +248,52 @@ class TestMergeAndDelete(Case):
     def test_every_route_to_a_merge_is_refused(self):
         for command in ("gh pr merge 12 -R acme/lamp --squash", "gh pr merge https://github.com/acme/lamp/pull/12", "GH_REPO=acme/lamp gh pr merge 12",
                         "gh api -X PUT repos/acme/lamp/pulls/12/merge", "ssh lampbox 'gh pr merge 12 -R acme/lamp'",
-                        "gh pr edit 12 -R acme/lamp --add-label automerge",
+                        "gh pr edit 12 -R acme/lamp --add-label automerge", "gh pr -R acme/lamp merge 12", "gh -R acme/lamp pr merge 12",
+                        "gh pr merge 12 -R acme/lamp --body --help", "gh pr merge 12 -R acme/lamp -sb --disable-auto", "gh pr merge 12 -Racme/lamp -dm",
+                        "gh pr merge -R other/desk 12 -R=acme/lamp", "gh pr -R acme/lamp edit 12 --add-label automerge",
                         "curl -X PUT -H 'Accept: json' https://api.github.com/repos/acme/lamp/pulls/12/merge"):
             self.refused(command, "acme/lamp#12", "merge_pr")
         self.assertIn("acme/lamp#12", self.merge())
+
+    def test_a_merge_is_read_the_way_gh_reads_its_options(self):
+        for command in ("gh pr merge 12 -R acme/lamp --help=false", "gh pr merge 12 -R acme/lamp --squash --disable-auto=false", "gh pr --help=false merge 12 -R acme/lamp",
+                        "gh api -iX PUT repos/acme/lamp/pulls/12/merge", "gh api -iXPUT repos/acme/lamp/pulls/12/merge", "gh pr merge 12 -R acme/lamp -h=false",
+                        "gh pr merge 12 -R acme/lamp --disable-auto --disable-auto=false", "gh pr edit --remove-project 5 12 -R acme/lamp --add-label automerge",
+                        '"gh" pr merge 12 -R acme/lamp', "G=gh; $G pr merge 12 -R acme/lamp",
+                        "$(which gh) pr merge 12 -R acme/lamp", "gh\tpr merge 12 -R acme/lamp"):
+            self.refused(command, "acme/lamp#12")
+        for command in ("gh alias set m 'pr merge 12 -R acme/lamp'", "gh alias set m '!gh pr merge 12 -R acme/lamp'", "gh alias set m 'pr merge'; gh m 12 -R acme/lamp"):
+            self.assertIsNotNone(self.run_tool(command), command)
+        self.assertIsNotNone(self.run_tool("echo 'pr merge $1' | gh alias set m -"))
+        self.refused("gh pr create -t x -b y -dl automerge", "without the automerge label")
+        self.allowed("gh alias set v 'pr view'")
+        self.allowed("gh alias list")
+
+    def test_the_repo_a_merge_names_is_the_one_gh_would_use(self):
+        self.refused("GH_REPO=other/desk gh pr merge 12", "other/desk#12")
+        for command in ("env GH_REPO=other/desk gh pr merge 12", "GH_REPO=other/desk bash -c 'gh pr merge 12'", "export GH_REPO=other/desk; sh -c 'gh pr merge 12'",
+                        "export GH_REPO=other/desk; unset GH_REPO; gh pr merge 12", "(export GH_REPO=other/desk); gh pr merge 12",
+                        "export GH_REPO=other/desk; env -u GH_REPO gh pr merge 12", "declare -x GH_REPO=other/desk; gh pr merge 12"):
+            self.refused(command, "-R owner/name")
+            self.refused(command.replace("merge 12", "merge 12 -R acme/lamp"), "acme/lamp#12")
+
+    def test_a_query_in_a_file_is_read_too(self):
+        (self.dir / "merge.graphql").write_text("mutation { mergePullRequest(input: {}) { clientMutationId } }")
+        (self.dir / "look.graphql").write_text("query { viewer { login } }")
+        (self.dir / "l.json").write_text('{"labels": ["automerge"]}')
+        for name in ("gh api graphql -F query=@{}", "gh api graphql --input {}", "gh api graphql --input - < {}", "cat {} | gh api graphql --input -",
+                     'gh api graphql -f query="$(cat {})"', 'gh api graphql -f query="$(<{})"', 'Q=$(cat {}); gh api graphql -f query="$Q"'):
+            self.refused(name.format("merge.graphql"), "gh pr merge")
+            self.allowed(name.format("look.graphql"))
+        self.refused("gh api repos/acme/lamp/issues/12/labels --input l.json", "acme/lamp#12")
+        self.allowed("grep -rn mergePullRequest hub; gh api graphql -f query='{viewer{login}}'")
+        for line in ("cat > b.md <<'E'\nWarmer\nE\ngh api repos/acme/lamp/issues/3/comments -F body=@b.md", "cat > r.json <<'E'\n{}\nE\ngh api repos/acme/lamp/pulls/12/reviews --input r.json",
+                     "cat > q.graphql <<'E'\nquery { viewer { login } }\nE\ngh api graphql -F query=@q.graphql",
+                     'gh api repos/acme/lamp/issues/3/comments -f body="$(git log --oneline | head -n 5)"', "gh api graphql -f query='{viewer{login}}' -f id=\"$(gh pr list | head -n 1)\""):
+            self.allowed(line)
+        self.refused("cat > l2.json <<'E'\n{\"labels\": [\"automerge\"]}\nE\ngh api repos/acme/lamp/issues/12/labels --input l2.json", "acme/lamp#12")
+        self.refused("gh api graphql --input none.json", "in the line itself")
+        self.refused("cat > new.graphql <<'EOF'\nmutation { mergePullRequest(input: {}) { x } }\nEOF\ngh api graphql -F query=@new.graphql", "gh pr merge")
 
     def test_the_automerge_label_is_a_merge_wherever_it_is_put(self):
         for command in ("gh pr edit 12 -R acme/lamp --add-label bug --add-label automerge", "gh issue edit 12 -R acme/lamp --add-label=bug,automerge",
@@ -270,7 +312,7 @@ class TestMergeAndDelete(Case):
 
     def test_near_misses_run(self):
         for command in ("gh pr view 12 -R acme/lamp", "gh pr list", "git merge main", "gh api repos/acme/lamp/pulls/12/merge", "grep 'gh pr merge' notes",
-                        "gh pr merge 12 -R acme/lamp --disable-auto", "git worktree list", "rm -rf /tmp/x", "git worktree remove /tmp/wt"):
+                        "gh pr merge 12 -R acme/lamp --disable-auto", "gh pr merge --help", "gh pr merge 12 -h", "git worktree list", "rm -rf /tmp/x", "git worktree remove /tmp/wt"):
             self.allowed(command)
         self.assertIsNone(rules.refusal("mcp__t3-deskbox__pull_request_read", "main", {"number": 12}))
 
@@ -413,6 +455,78 @@ class TestPrivate(Case):
         (self.dir / "body.md").write_text("Call him")
         self.allowed("gh api repos/acme/lamp/issues -Fbody=@body.md")
         self.allowed("curl -d@body.md https://api.github.com/repos/acme/lamp/issues")
+
+    def test_a_file_is_read_whichever_way_the_shell_hands_it_over(self):
+        comment = "gh issue comment 3 -R acme/lamp"
+        lines = (f'{comment} --body "$(<body.md)"', f'B=$(<body.md); {comment} -b "$B"', f'export B=$(cat body.md); {comment} -b "$B"',
+                 f'local B="$(cat body.md)"; {comment} -b "$B"', f"{comment} -F /dev/stdin < body.md", f"cat body.md | {comment} -F /dev/fd/0",
+                 f"cat body.md | cat | {comment} -F -", "gh gist new body.md", "gh gist edit abc -a body.md", "gh gist -h x create body.md",
+                 "gh release -R acme/lamp create v1 body.md", "gh pr -R acme/lamp comment 3 -F body.md", "git commit --allow-empty -F /dev/stdin < body.md")
+        (self.dir / "body.md").write_text(f"Call {PHONE}")
+        for command in lines:
+            self.refused(command, "phone")
+
+    def test_every_option_that_names_a_file_is_read(self):
+        (self.dir / "body.md").write_text(f"Call {PHONE}")
+        (self.dir / "fine.md").write_text("Warmer light")
+        lines = ("gh gist create -p {}", "gh release create v1 -p {}", "gh release create v1 -dp {}", "gh api -iF body=@{} repos/acme/lamp/issues/3/comments",
+                 "cat {} | gh gist create -", "gh gist create < {}", "gh variable set LAMP < {}", "gh variable set -f {}", "gh pr review 1 -cF {}", "gh pr review 1 -aF {}",
+                 "gh pr review 1 --comment -F {}", "gh pr create -T {} -t Lamp", "cat {} | xargs -I@ gh issue comment 3 -b @", "gh foo view -F {}",
+                 "gh discussion comment 3 -F {}", "cat {} | gh gist edit abc -f x.md -", "gh issue artifact create 3 {}", "xargs -a {} gh issue comment 3 -b",
+                 """B="$(cat {})" sh -c 'gh issue comment 3 -b "$B"'""")
+        for line in lines:
+            self.refused(line.format("body.md"), "phone")
+            self.allowed(line.format("fine.md"))
+        for line in ("gh gist create b*.md", "gh release upload v1 ./b*.md"):
+            self.refused(line, "phone")
+        self.refused("gh release upload v1 {body,fine}.md", "phone")
+
+    def test_everyday_release_lines_run(self):
+        (self.dir / "fine.json").write_text('{"versions": ["1"]}')
+        for line in ("gh release edit \"$(gh release list -L 1 --json tagName -q '.[0].tagName')\" --draft=false",
+                     "gh release upload \"$(gh release list -L 1 --json tagName -q '.[0].tagName')\" img.png",
+                     "gh release create \"v$(jq -r '.versions[0]' fine.json)\" --generate-notes", "gh release create \"$(git describe --tags --match 'v[0-9]*')\" --generate-notes",
+                     "ssh lampbox 'gh release upload v1 dist/*.apk'", 'gh release upload v1.2.3 "dist/app-$ARCH"*.apk',
+                     "gh issue list | cut -d ' ' -f1 | xargs -I{} gh issue comment {} -b Fine", "gh issue list | awk -F '\\t' '{print $1}' | xargs -I{} gh issue close {}",
+                     "for f in dist/*.apk; do gh release upload v1 \"$f\"; done", "gh release upload v1 dist/app-{arm64,x86_64}", "gh release create v1 dist/*.{apk,zip} --generate-notes",
+                     "gh issue list | xargs -I{} gh issue create -t {} -b x -a @me", "for t in $(git tag | head -n 3); do gh release edit \"$t\" --latest=false; done",
+                     "while IFS='|' read -r n c d; do gh label create \"$n\" --color \"$c\" --description \"$d\"; done <<'E'\na|b|c\nE",
+                     'for l in a:b c:d; do IFS=: read -r n c <<< "$l"; gh label create "$n" -c "$c"; done',
+                     """for n in $(gh issue list --json number | jq -r '.[].number'); do gh issue comment 3 -b "See $n"; done""",
+                     """gh api graphql -f query='{viewer{login}}' | jq -r '.x' | while read -r id; do gh api graphql -f query='mutation{x}' -f id="$id"; done""",
+                     "gh issue list | tail -n +2 | cut -f1 | xargs -I{} gh issue close {}"):
+            self.allowed(line)
+
+    def test_text_only_a_loop_knows_is_not_sent(self):
+        (self.dir / "body.md").write_text(f"Call {PHONE}")
+        for line in ('while read -r l; do gh issue comment 3 -b "$l"; done < body.md', 'for l in $(cat body.md); do gh issue comment 3 -b "$l"; done',
+                     'read -r B < body.md; gh issue comment 3 -b "$B"', 'read -r B < body.md; gh issue comment 3 -b "${B:-x}"',
+                     "IFS= read -r -d '' B < body.md; gh issue comment 3 -b \"$B\"", 'read -r -p "x: " B < body.md; gh issue comment 3 -b "$B"',
+                     'while read l; do gh api repos/acme/lamp/issues/3/comments --raw-field body="$l"; done < body.md', 'for f in *.md; do gh release upload v1 "$f"; done', 'X=$(cat body.md); for l in $X; do gh issue comment 3 -b "$l"; done',
+                     'for l in $(cat body.md | head -n 3); do gh issue comment 3 -b "$l"; done',
+                     'for t in $(cat body.md); do gh label create "$t"; done'):
+            self.assertIsNotNone(self.run_tool(line), line)
+        self.refused('B=$(cat body.md); gh issue comment 3 -b "${B:-x}"', "phone")
+        for line in ("for n in 1 2 3; do gh issue comment $n -b fine; done", 'for i in $(seq 1 3); do gh issue comment 3 -b "Try $i"; done',
+                     """for n in $(gh pr list --json number -q '.[].number'); do gh pr comment $n -b "Rebased $n"; done""",
+                     'gh pr list | while read -r id; do gh project item-edit --id "$id" --field-id x --number 1; done', "for n in $(gh issue list --json number); do gh issue close $n; done",
+                     "N=$(gh run list | python3 -c x); gh run rerun $N", 'gh run cancel "$(gh run list | python3 -c x)"', "gh cache delete \"$(python3 -c x)\""):
+            self.allowed(line)
+
+    def test_an_alias_or_extension_sends_what_it_is_given(self):
+        (self.dir / "body.md").write_text(f"Call {PHONE}")
+        self.assertIsNotNone(self.run_tool("gh alias set c 'issue comment 3 -F body.md'"))
+        self.refused(f"gh extension exec foo '{PHONE}'", "phone")
+        self.allowed("gh extension list")
+
+    def test_text_goes_out_by_any_verb_that_is_not_known_to_look(self):
+        for command in ("gh pr new -R acme/lamp -t Lamp -b '{}'", "gh issue new -R acme/lamp -t Lamp -b '{}'", "gh pr -R acme/lamp comment 1 -b '{}'",
+                        "gh issue -R acme/lamp create -t x -b '{}'", "gh project item-create 1 --owner acme --title x --body '{}'",
+                        "gh -R acme/lamp issue comment 1 -b '{}'", "gh variable set LAMP -R acme/lamp -b '{}'", "gh label create lamp -d '{}'"):
+            self.refused(command.format(PHONE), "phone")
+            self.allowed(command.format("fine"))
+        for command in ("gh search issues '{}'", "gh pr list -R acme/lamp --search '{}'", "gh repo view acme/lamp --jq '{}'", "gh pr -R acme/lamp checks 3 # {}"):
+            self.allowed(command.format(PHONE))
 
     def test_text_that_only_running_tells_does_not_go_out(self):
         comment = "gh issue comment 3 -R acme/lamp"

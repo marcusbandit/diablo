@@ -23,6 +23,7 @@ SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "busybox"}
 KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "coproc"}
 ENDS = {"}", "fi", "done", "esac"}
 SKIPPED = {"for", "case", "select", "function", "in"}
+DECLARES = {"export", "declare", "typeset", "local", "readonly"}
 SSH_VALUED = "BbcDEeFIiJLlmOopQRSWw"
 WRAPPERS = {
     "env": ("uSC", {"--unset", "--chdir", "--split-string"}), "nohup": ("", set()), "command": ("", set()), "builtin": ("", set()),
@@ -42,6 +43,8 @@ ROOT_IN_CODE = re.compile(
     r"(['\"`])(?:(?!\2).)*?(?<=[\s;&|(/'\"`])(?:sudo|doas|pkexec|run0|su)\s", re.I | re.S)
 ASSIGNED = re.compile(r"^([A-Za-z_]\w*)\+?=(.*)$", re.S)
 VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+USED = re.compile(r"\$\{?([A-Za-z_]\w*)")
+WHERE_IS = re.compile(r"\$\((?:which|command -v|type -P)\s+([\w./-]+)\)$")
 DEPTH = 8
 HEREDOC = re.compile(r"(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
 
@@ -100,7 +103,7 @@ class _Scanner:
 
     def end_command(self, piped=False):
         self.end_word()
-        if self.words or self.stdin or self.waiting or self.into:
+        if self.words or self.stdin or self.waiting or self.into or self.reads:
             entry = {"words": self.words, "stdin": self.stdin, "reads": self.reads, "piped": piped, "into": self.into, "runs": self.runs}
             for item in self.waiting:
                 item.setdefault("entry", entry)
@@ -332,6 +335,14 @@ def _options(words, valued="", long=()):
     return at
 
 
+def _inside(value):
+    """What every $(...) in a value runs."""
+    try:
+        return tuple(_Scanner(f'"{value}"').scan()[1]) if "$(" in value else ()
+    except Unreadable:
+        return ()
+
+
 def _known(word, values):
     return VARIABLE.sub(lambda m: values.get(m[1] or m[2], m[0]), word)
 
@@ -347,21 +358,21 @@ def _option(words, names):
     return ""
 
 
-def read(text, host="", cwd="", _depth=0, _stdin=""):
+def read(text, host="", cwd="", _depth=0, _stdin="", _env=()):
     """Every Command in a shell text, in order. Raises Unreadable."""
     if _depth > DEPTH:
         raise Unreadable("it is nested too deep")
     entries, inside = _Scanner(str(text or "").replace("\r\n", "\n")).scan()
-    out, values, before, feeder = [], {}, _stdin or None, ""
-    valued, carried = {}, ()
+    out, values, before, feeder = [], dict(_env), _stdin or None, ""
+    valued, exported, carried = {name: _inside(value) for name, value in _env}, dict(_env), ()
 
-    def deeper(inner, where=host, at=None, stdin=""):
-        out.extend(read(inner, where, cwd if at is None else at, _depth + 1, stdin))
+    def deeper(inner, where=host, at=None, stdin="", env=()):
+        out.extend(read(inner, where, cwd if at is None else at, _depth + 1, stdin, env if where == host else ()))
 
     for inner in inside:
         deeper(inner)
     for entry in entries:
-        runs = [*entry["runs"], *(run for word in (*entry["words"], entry["stdin"]) for name in VARIABLE.findall(word) for run in valued.get(name[0] or name[1], ()))]
+        runs = [*entry["runs"], *(run for word in (*entry["words"], entry["stdin"]) for name in USED.findall(word) for run in valued.get(name, ()))]
         words, env = [_known(word, values) for word in entry["words"]], []
         while words:
             assigned = ASSIGNED.match(words[0])
@@ -380,13 +391,29 @@ def read(text, host="", cwd="", _depth=0, _stdin=""):
         before, fed, feeder = None, feeder, ""
         runs, carried = tuple(dict.fromkeys((*runs, *carried))), ()
         into = tuple((_known(word, values), more) for word, more in entry["into"])
+        if not entry["words"] and entry["reads"]:
+            # A shell answers $(<notes.txt) with what the file holds.
+            words = ["cat"]
+        if words[:1] and words[0] in DECLARES:
+            for word in words[1:]:
+                if assigned := ASSIGNED.match(word):
+                    values[assigned[1]] = assigned[2]
+                    valued[assigned[1]] = tuple(runs)
+                if words[0] == "export" and (name := word.partition("=")[0].rstrip("+")) in values:
+                    exported[name] = values[name]
+        if words[:1] == ["unset"]:
+            for name in words[1:]:
+                values.pop(name, None)
+                exported.pop(name, None)
         if not words or words[0] in SKIPPED:
             if into:
                 out.append(Command(("{",), host, "", cwd, into=into))
             continue
+        if found := WHERE_IS.match(words[0]):
+            words[0] = found[1]
         if " " in words[0] and words[0].split()[0] in ROOT_TOOLS | set(WRAPPERS) | SHELLS | {"ssh", "gh", "git"}:
             words = words[0].split() + words[1:]
-        command = Command(tuple(words), host, "", cwd, stdin, tuple(entry["reads"]), tuple(env), fed, into, runs)
+        command = Command(tuple(words), host, "", cwd, stdin, tuple(entry["reads"]), (*exported.items(), *env), fed, into, runs)
         if entry["piped"]:
             carried = runs
             before, feeder = said(command), " | ".join(filter(None, (fed, shlex.join(words))))
@@ -417,7 +444,8 @@ def _unwrapped(command, deeper):
     words = list(command.words)
     while words:
         name, rest = os.path.basename(words[0]), words[1:]
-        if ASSIGNED.match(words[0]):
+        if assigned := ASSIGNED.match(words[0]):
+            command = command._replace(env=(*command.env, assigned.groups()))
             words = rest
             continue
         if name in ROOT_TOOLS or name == "machinectl" and "shell" in rest or name == "systemd-run" and "--user" not in rest:
@@ -432,7 +460,7 @@ def _unwrapped(command, deeper):
         if name in SHELLS:
             return _shell(command, words, rest, deeper)
         if name == "eval":
-            deeper(" ".join(rest))
+            deeper(" ".join(rest), env=command.env)
             return []
         if name == "script":
             inner = _option(rest, ("-c", "--command")) or next(
@@ -471,7 +499,8 @@ def _unwrapped(command, deeper):
                 return [command._replace(words=tuple(words))]
             at = _options(rest, *WRAPPERS[name])
             inner = rest[at:]
-            while name == "env" and inner and ASSIGNED.match(inner[0]):
+            while name == "env" and inner and (assigned := ASSIGNED.match(inner[0])):
+                command = command._replace(env=(*command.env, assigned.groups()))
                 inner = inner[1:]
             inner = inner[TAKES_FIRST.get(name, 0):]
             if name == "flock" and inner[:1] == ["-c"] or name == "watch" and len(inner) == 1:
@@ -521,7 +550,7 @@ def _shell(command, words, rest, deeper):
     if not text and all(word.startswith("-") for word in rest):
         text = command.stdin
     if text:
-        deeper(text)
+        deeper(text, env=command.env)
         return []
     return [command._replace(words=tuple(words))]
 
