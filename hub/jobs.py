@@ -18,14 +18,14 @@ One job is kept for each conversation in jobs.json beside the hub's other state,
 It ends when he has said nothing for JOB_S. "Do it all", "you are in control" and the like in a line of his (plainyes.broad) make
 it broad: then any window but a terminal is one of its own.
 
-An ordinary step (desk_step) is an act_on_desktop call that keeps to the job: in a window of the job, opening only sites the job
+An ordinary step (desk_step) is a call of the desktop's steps tool (Tool.job "steps") that keeps to the job: in a window of the job, opening only sites the job
 opened or his lines name, writing no key or card number and no mail address of somebody he did not name, and pressing no key that
 closes a window or deletes. What voice/hands.py calls risky still stops there with needs_confirm. A step on a page in the browser
 (page_step) is ordinary on a site of the job when its button only goes on. Spending money, sending to other people, deleting,
 root, merging, publishing and agreeing to terms are never ordinary, so those cards stay.
 
 A login code that a site of the job mailed him after the job began is kept here for the job (grant_code) and only its place
-holder goes to the brain. act_on_desktop types the code itself (fill_codes), and what any tool answers has the code taken out
+holder goes to the brain. The steps tool types the code itself (fill_codes), and what any tool answers has the code taken out
 again (hide_codes), so it is never in a transcript, the history, a fact, a log or a repo.
 """
 
@@ -47,8 +47,8 @@ LOOK_BACK_S = 6 * 3600
 ROWS_MOST = 300
 CODE_S = 15 * 60
 SLACK_S = 120
-DESK = "act_on_desktop"
-OPENS = "browser_open"
+DESK = "steps"  # Tool.job of the tool that takes steps on his desktop
+OPENS = "opens"  # Tool.job of the tool that opens a page for him
 TERMINALS = re.compile(r"term|kitty|alacritty|^foot|wezterm|konsole|ghostty|tilix|terminator|urxvt|^st$|tmux|xterm|warp", re.I)
 TAB_KEYS = {"ctrl+tab", "ctrl+shift+tab", "ctrl+pageup", "ctrl+pagedown", "ctrl+page_up", "ctrl+page_down", "ctrl+prior", "ctrl+next",
             *(f"alt+{n}" for n in range(1, 10)), *(f"ctrl+{n}" for n in range(1, 10))}
@@ -198,24 +198,19 @@ def named_sites(words):
     return {domain(found[1]) for found in HOST.finditer(heard(words))}
 
 
-def own_addresses():
-    """His own mail addresses, as the box lists his accounts."""
-    return {address.strip().lower() for part in localenv.get("DIABLO_MAIL_ACCOUNTS").split(",") for address in [part.partition("=")[2]] if "@" in address}
-
-
 def sites_of(job):
     return {domain(site) for site in job["sites"]} | named_sites(job["words"])
 
 
-def calm(name, arguments):
-    """Whether an act_on_desktop call only moves where he looks: brings a window forward, waits, scrolls or goes to another tab. Like
+def calm(kind, arguments):
+    """Whether a call of the steps tool only moves where he looks: brings a window forward, waits, scrolls or goes to another tab. Like
     Tool.calm it keeps nothing and sends nothing, so it never asks."""
-    steps = steps_of(arguments or {}) if name == DESK else None
+    steps = steps_of(arguments or {}) if kind == DESK else None
     return bool(steps) and not TERMINALS.search(window_of(arguments)) and all(step.get("do") in QUIET_STEPS or step.get("do") == "key" and key_of(step) in TAB_KEYS for step in steps)
 
 
 def desk_step(job, arguments):
-    """Why this act_on_desktop call is no ordinary step of the job, or "" when it is."""
+    """Why this call of the steps tool is no ordinary step of the job, or "" when it is."""
     steps, window = steps_of(arguments), window_of(arguments)
     if not steps:
         return "it names no steps"
@@ -240,7 +235,7 @@ def desk_step(job, arguments):
             if sensitive.problem(text, False):
                 return "it writes something secret"
             for address in EMAIL.findall(text):
-                if address.lower() not in own_addresses() and address.lower() not in words:
+                if address.lower() not in localenv.own_addresses() and address.lower() not in words:
                     return f"it writes {address}, whom he did not name"
             for found in HOST.finditer(EMAIL.sub("", text)):
                 if domain(found[1]) not in sites:
@@ -278,22 +273,22 @@ def page_step(job, about):
     return ""
 
 
-def covers(conv, name, arguments, now=None):
+def covers(conv, kind, arguments, now=None):
     """Whether the job that goes on in this conversation covers this call as one of its ordinary steps."""
     job = current(conv, now)
-    if job is None or name != DESK:
+    if job is None or kind != DESK:
         return False
     return not desk_step(job, arguments)
 
 
-def note(conv, name, arguments):
+def note(conv, kind, arguments):
     """What a call the hub let run tells about the job: the window it works in, the sites it opens, the tabs it opens and closes."""
-    if name not in (DESK, OPENS):
+    if kind not in (DESK, OPENS):
         return
     job = current(conv)
     if job is None:
         return
-    if name == OPENS:
+    if kind == OPENS:
         host = host_of(arguments.get("address") or arguments.get("url"))
         if host and host not in job["sites"]:
             job["sites"].append(host)

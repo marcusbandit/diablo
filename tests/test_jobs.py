@@ -57,7 +57,7 @@ class Case(unittest.TestCase):
         self.says = {"asked": "own idea", "asked_confidence": 0.99}
         self.patch(lockguard, "STATE", self.folder)
         self.patch(jev, "choose", self.jev)
-        listed = [tool("mail_look", READ, brings=MAIL), tool("act_on_desktop", ACT), tool("kettle_boil", ACT)]
+        listed = [tool("mail_look", READ, brings=MAIL), tool("act_on_desktop", ACT, job="steps"), tool("kettle_boil", ACT)]
         for patch in (mock.patch.dict(tools.BY_NAME, {each.name: each for each in listed}), mock.patch.dict(tools.OWNERS, {each.name: "brain" for each in listed})):
             patch.start()
             self.addCleanup(patch.stop)

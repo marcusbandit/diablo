@@ -58,7 +58,6 @@ ASIDES = tuple(re.compile(pattern, re.I) for pattern in (
     r"\bso (?:that )?(?:you|we|i) (?:don't|dont|do not|won't|wont|will not|wouldn't|never|no longer)(?: ever| again)* (?:have|need|needed|got) to\b" + REST,
     r"\b" + NEGATED + r"(?: (?:you|ever|even|have to|need to|keep|always|to))* (?:ask|asking|spørge?)\b"
     r"(?: (?:me|mig|again|igen|about|it|this|that|these|those|every|time|each|for|permission|next|anymore|any more|lov|questions?|spørgsmål|so much|all the time))*" + END,
-    BROAD_SAID,
     r"\b" + NEGATED + BETWEEN + r" (?:cards?|buttons?|multiple choice|pop-?ups?)\b" + END,
     r"\b(?:as soon as (?:possible|you can)|that(?:'s| is) (?:exactly )?what i want)\b",
     r"\b(?:tell me|let me know|say so|report back|ping me|notify me|text me|message me)"
@@ -67,6 +66,7 @@ ASIDES = tuple(re.compile(pattern, re.I) for pattern in (
     r"| if (?:it|anything|something|that) (?:fails|failed|breaks|broke|goes wrong|went wrong)| how (?:it|that) (?:went|goes)|(?=\s*(?:$|[,.;:!?\n])))",
     r"\b(?:sig til|giv besked)(?: når (?:det|den|de|du) er (?:færdige?|færdigt|ovre|gjort|klaret)|(?=\s*(?:$|[,.;:!?\n])))",
     r"\b(?:good (?:morning|evening|afternoon)|godmorgen|godaften)\b",
+    BROAD_SAID,
 ))
 
 def broad(text):

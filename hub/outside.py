@@ -265,14 +265,14 @@ CRITERIA = {
 def his_own(doing):
     """Which of the addresses and machines the call names are his own, as the box lists them: reaching those reaches nobody new. Only
     those the call already names, so Jev is told nothing more of his."""
-    from . import fleet, jobs
+    from . import fleet, localenv
 
     doing = str(doing or "").lower()
     try:
         machines = [host for host in fleet.hosts() if re.search(rf"(?<![\w.-]){re.escape(host.lower())}(?![\w-])", doing)]
     except Exception:
         machines = []
-    addresses = sorted(address for address in jobs.own_addresses() if address in doing)
+    addresses = sorted(address for address in localenv.own_addresses() if address in doing)
     return " ".join(filter(None, (f"These addresses are his own: {', '.join(addresses)}." if addresses else "",
                                   f"These machines are his own: {', '.join(machines)}." if machines else "")))
 

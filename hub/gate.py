@@ -113,7 +113,7 @@ def waits(tool, arguments, guard):
         kind = does(tool, arguments)
         if strict(tool, kind):
             return True
-        return bool(outside.marks(guard)) and kind != READ and not (kind == ACT and (tool.calm or jobs.calm(tool.name, arguments))) and not (tool.asks and kind in ASKED)
+        return bool(outside.marks(guard)) and kind != READ and not (kind == ACT and (tool.calm or jobs.calm(tool.job, arguments))) and not (tool.asks and kind in ASKED)
     except Exception:
         return True
 
@@ -331,7 +331,7 @@ def clear(tool, arguments, ctx):
     verdict = weigh(tool, arguments, ctx)
     if verdict.run:
         try:
-            jobs.note(ctx.conv, tool.name, arguments)
+            jobs.note(ctx.conv, tool.job, arguments)
         except Exception:
             logger.exception("the job could not note %s", tool.name)
     return verdict
@@ -343,7 +343,7 @@ def job_covers(tool, arguments, ctx):
     if told and told.get("message") is None:
         return False
     try:
-        return jobs.covers(ctx.conv, tool.name, arguments)
+        return jobs.covers(ctx.conv, tool.job, arguments)
     except Exception:
         logger.exception("the job could not weigh %s", tool.name)
         return False

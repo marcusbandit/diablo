@@ -77,7 +77,7 @@ TOOLS = (
          desk=("windows",), order=1080),
     Tool(name="find_on_screen", does=READ, run=".desktools:hands", label="find on screen", private=False, locked=False, loaded=0, brain="session",
          desk=("capture", "ocr"), order=1090),
-    Tool(name="act_on_desktop", does=ACT, run=".desktools:hands", label="act on desktop", private=False, locked=False, loaded=0, brain="session",
+    Tool(name="act_on_desktop", does=ACT, job="steps", run=".desktools:hands", label="act on desktop", private=False, locked=False, loaded=0, brain="session",
          desk=("windows", "input"), order=1100),
     Tool(name="computer_audit", does=READ, run=".desktools:hands", label="computer audit", private=False, locked=False, loaded=0, brain="session",
          desk=("input",), order=1110),

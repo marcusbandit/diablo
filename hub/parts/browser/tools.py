@@ -20,7 +20,7 @@ def does_there(arguments):
 
 
 TOOLS = (
-    Tool(name="browser_open", run=".opening:open_page", label="a web page", private=True, locked=False, loaded=0, busy="the web page", does=visits, brings=PAGE, order=910),
+    Tool(name="browser_open", job="opens", run=".opening:open_page", label="a web page", private=True, locked=False, loaded=0, busy="the web page", does=visits, brings=PAGE, order=910),
     Tool(name="browser_read", run=".reading:read_page", label="a web page", private=True, locked=False, loaded=0, busy="the web page", does=READ, brings=PAGE, order=911),
     Tool(name="browser_look", run=".reading:look_at_page", label="a web page", private=True, locked=False, loaded=0, busy="the web page", does=READ, brings=PAGE, order=912),
     Tool(name="browser_act", run=".acting:act_on_page", label="a web page", private=True, locked=False, loaded=0, busy="the web page", does=does_there, brings=PAGE, asks=True, rooms=True, order=913),
