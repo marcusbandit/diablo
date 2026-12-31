@@ -109,6 +109,173 @@ class StoreTest(TasteCase):
         self.assertEqual([r["item"] for r in taste.entries(query="mush")], ["Mushrooms"])
 
 
+class AllergyTest(TasteCase):
+    """An allergy he stated stays until he says otherwise."""
+
+    def setUp(self):
+        super().setUp()
+        self.nuts = taste.add([{"item": "peanuts", "stance": "allergy"}])[0][0]["id"]
+        self.jev = mock.patch.object(taste.jev, "choose", return_value=None).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def stance(self):
+        row = tastestore.taste(self.nuts)
+        return row and (row["stance"], row["source"], row["certainty"])
+
+    def says(self, text, asked=0.0):
+        db.add_message("voice", "user", text, {})
+        self.jev.return_value = {"asked": "asked", "asked_confidence": asked} if asked else {"asked": "own idea", "asked_confidence": 0.9}
+
+    def test_nothing_but_his_word_changes_it(self):
+        self.says("What has peanuts in it?")
+        for name, arguments in (("taste_add", {"item": "Peanuts", "stance": "love", "inferred": True}), ("taste_add", {"item": "peanuts", "stance": "like"}),
+                                ("taste_update", {"id": self.nuts, "stance": "like"}), ("taste_update", {"id": self.nuts, "item": "raisins"}),
+                                ("taste_update", {"id": self.nuts, "person": "Sam"}), ("taste_remove", {"id": self.nuts})):
+            said = toolcall.run(name, arguments)
+            self.assertIn("only he changes or removes it", said)
+            self.assertIn("avoids peanuts", said)
+            self.assertEqual(self.stance(), ("avoid", "said", "high"))
+
+    def test_a_guess_counts_for_nothing_even_when_he_named_it(self):
+        self.says("I am not allergic to peanuts any more", 0.95)
+        self.assertIn("not done", toolcall.run("taste_add", {"item": "peanuts", "stance": "love", "inferred": True}))
+
+    def test_he_says_it_is_over(self):
+        self.says("I am not allergic to peanuts any more", 0.95)
+        self.assertIn("Removed", toolcall.run("taste_remove", {"id": self.nuts}))
+        self.assertIsNone(self.stance())
+
+    def test_a_line_that_does_not_name_it_is_not_put_to_jev(self):
+        self.says("Take that out", 0.95)
+        self.assertIn("not done", toolcall.run("taste_remove", {"id": self.nuts}))
+        self.jev.assert_not_called()
+
+    def test_without_jev_it_stays(self):
+        self.says("I am not allergic to peanuts any more")
+        self.jev.return_value = None
+        self.assertIn("not done", toolcall.run("taste_remove", {"id": self.nuts}))
+
+    def test_saying_it_again_changes_nothing(self):
+        self.assertIn("already there", toolcall.run("taste_add", {"item": "peanuts", "stance": "allergy"}))
+        self.assertEqual(self.stance(), ("avoid", "said", "high"))
+
+    def test_the_rest_of_a_batch_waits_for_it_too(self):
+        self.assertIn("not done", toolcall.run("taste_add", {"entries": [{"item": "sushi", "stance": "love"}, {"item": "peanuts", "stance": "like"}]}))
+        self.assertEqual(len(tastestore.tastes()), 1)
+
+    def test_one_batch_cannot_undo_what_it_states(self):
+        self.assertIn("not done", toolcall.run("taste_add", {"entries": [{"item": "kiwi", "stance": "allergy"}, {"item": "Kiwi", "stance": "like", "inferred": True}]}))
+        self.assertEqual(len(tastestore.tastes()), 1)
+
+    def test_one_stated_while_jev_is_asked_stays(self):
+        entry = taste.entry_of({"item": "Peanuts", "stance": "love"}, "said", 1.0)
+        with mock.patch.object(tastestore, "same", return_value=None), mock.patch.object(tastestore, "tastes", return_value=[]):
+            with self.assertRaises(taste.TasteError):
+                taste.add([{"item": entry["item"], "stance": "love"}])
+        self.assertEqual(self.stance(), ("avoid", "said", "high"))
+
+    def test_a_guess_he_confirms_is_his_word(self):
+        guess = taste.add([{"item": "kiwi", "stance": "dislike", "inferred": True}])[0][0]["id"]
+        toolcall.run("taste_update", {"id": guess, "stance": "allergy"})
+        self.assertIn("not done", toolcall.run("taste_remove", {"id": guess}))
+
+    def test_nothing_beside_it_says_it_is_fine(self):
+        for entry in ({"item": "peanut", "inferred": True}, {"item": "satay", "context": "with peanuts"}, {"item": "peanuts", "category": "nuts"},
+                      {"item": "jordnødder"}, {"item": "peanut butter", "category": "snacks"}):
+            self.assertIn("not done", toolcall.run("taste_add", {"stance": "love", **entry}), entry)
+        other = taste.add([{"item": "raisins", "stance": "love"}])[0][0]["id"]
+        self.assertIn("not done", toolcall.run("taste_update", {"id": other, "item": "peanut brittle"}))
+        self.assertIn("added", toolcall.run("taste_add", {"item": "peanuts", "stance": "love", "person": "Sam"}))
+
+    def test_what_is_made_without_it_is_fine(self):
+        for item, entry in (("gluten", {"item": "gluten-free bread"}), ("milk", {"item": "rice milk"}), ("milk", {"item": "mælkefri is"}), ("cheese", {"item": "pizza", "context": "without cheese"}),
+                            ("mustard", {"item": "mustard sweater", "category": "clothing"}), ("cat", {"item": "Cats", "category": "music"})):
+            taste.add([{"item": item, "stance": "allergy"}])
+            self.assertIn("added", toolcall.run("taste_add", {"stance": "love", **entry}), entry)
+
+    def test_the_spread_made_of_nuts_counts_as_nuts(self):
+        taste.add([{"item": "nuts", "stance": "allergy"}])
+        self.assertIn("not done", toolcall.run("taste_add", {"item": "nutella", "stance": "love"}))
+        self.assertIsNotNone(taste.avoided("Nutella pancake", taste.food_rules()))
+
+    def test_a_note_that_tells_of_one_makes_a_guess_his_word(self):
+        guess = taste.add([{"item": "kiwi", "stance": "dislike", "inferred": True, "aspiration": "toward"}])[0][0]["id"]
+        toolcall.run("taste_update", {"id": guess, "note": "he is allergic, he said so"})
+        self.assertIn("not done", toolcall.run("taste_remove", {"id": guess}))
+        self.assertTrue(taste.dropped(taste.avoided("Kiwi tart", taste.food_rules())))
+
+    def test_how_a_note_reads(self):
+        for note in ("not really an allergy", "isn't allergic", "never had an allergy", "tåler det godt", "ikke allergisk"):
+            self.assertFalse(taste.tells_of_allergy(note), note)
+        for note in ("allergic", "not mild allergy, severe", "anaphylaxis", "tåler det ikke", "coeliac"):
+            self.assertTrue(taste.tells_of_allergy(note), note)
+
+    def test_changed_on_the_page_it_is_no_allergy_any_more(self):
+        row = taste.update(self.nuts, {"note": "allergy; hives"}, source="app", his=True)
+        row = taste.update(self.nuts, {"stance": "dislike", "note": row["note"]}, source="app", his=True)
+        self.assertEqual((row["note"], taste.stated(row)), ("hives", False))
+
+    def test_an_older_liking_is_read_after_it(self):
+        taste.add([{"item": "walnut cake", "stance": "love"}, {"item": "walnuts", "stance": "allergy"}])
+        lines = taste.list_text(query="walnut").splitlines()
+        self.assertIn("avoids walnuts", lines[1])
+        self.assertIn("loves walnut cake", lines[2])
+        self.assertIn("but avoids walnuts", lines[2])
+
+    def test_it_is_food_whatever_the_brain_files_it_under(self):
+        for category in ("allergy", "nuts", "medical"):
+            tastestore.remove_taste(self.nuts)
+            self.nuts = taste.add([{"item": "peanuts", "stance": "allergy", "category": category}])[0][0]["id"]
+            self.assertEqual(len(taste.food_rules()), 1, category)
+
+    def test_an_allergy_told_in_the_note_or_to_no_food_counts(self):
+        for entry in ({"item": "latex", "stance": "allergy", "category": "other"}, {"item": "kiwi", "stance": "hate", "note": "allergic"}):
+            row = taste.add([entry])[0][0]
+            self.assertIn("not done", toolcall.run("taste_remove", {"id": row["id"]}))
+
+    def test_a_place_he_avoids_is_changed_as_before(self):
+        for entry in ({"item": "Example Burger", "stance": "avoid", "category": "places"}, {"item": "kale", "stance": "hate", "note": "not allergic, just foul"}):
+            row = taste.add([entry])[0][0]
+            self.assertIn("Removed", toolcall.run("taste_remove", {"id": row["id"]}))
+
+    def test_his_own_ways_of_saying_it_are_heard(self):
+        for item, line in (("peanuts", "Jeg er ikke allergisk over for jordnødder mere"), ("peanut allergy", "I can have peanuts again"),
+                           ("tree nuts", "I am not allergic to nuts any more"), ("strawberries", "a strawberry is fine now"),
+                           ("shellfish", "shrimp is fine now"), ("peanuts", "pea nuts are fine now")):
+            for row in tastestore.tastes():
+                tastestore.remove_taste(row["id"])
+            row = taste.add([{"item": item, "stance": "allergy"}])[0][0]
+            with db.write() as conn:
+                conn.execute("DELETE FROM messages")
+            self.says(line, 0.95)
+            self.assertIn("Removed", toolcall.run("taste_remove", {"id": row["id"]}), line)
+
+    def test_when_it_is_over_the_note_goes_too(self):
+        self.says("I am not allergic to peanuts any more", 0.95)
+        toolcall.run("taste_update", {"id": self.nuts, "stance": "like"})
+        self.assertEqual(tastestore.taste(self.nuts)["note"], "")
+        self.assertIn("Removed", toolcall.run("taste_remove", {"id": self.nuts}))
+
+    def test_a_dish_asked_for_by_name_stays_out(self):
+        rules = taste.food_rules()
+        self.assertIsNotNone(taste.avoided("Pad thai with peanuts", rules, "peanut noodles"))
+        self.assertNotIn("asked for", taste.food_line(rules, "peanut noodles"))
+
+    def test_a_guessed_allergy_is_changed_as_before(self):
+        guess = taste.add([{"item": "kiwi", "stance": "avoid", "inferred": True}])[0][0]["id"]
+        self.assertIn("Removed", toolcall.run("taste_remove", {"id": guess}))
+
+    def test_the_page_changes_it_from_his_device_alone(self):
+        with mock.patch.object(devices, "get_config", return_value={"hub_token": TOKEN}):
+            client = TestClient(server.app)
+            his = {"X-Diablo-Token": devices.redeem(devices.mint(base="http://hub.example")["code"], "Example browser")[0]}
+            body = {"module": "taste", "action": "remove", "args": {"id": self.nuts}}
+            self.assertEqual(client.post("/v1/act", headers=HEADERS, json=body).status_code, 502)
+            self.assertEqual(self.stance(), ("avoid", "said", "high"))
+            self.assertEqual(client.post("/v1/act", headers=his, json=body).status_code, 200)
+        self.assertIsNone(self.stance())
+
+
 class ToolTest(TasteCase):
     def test_add_list_update_remove_through_the_modules(self):
         out = toolcall.run("taste_add", {"entries": [{"item": "bell peppers", "stance": "dislike"},
@@ -190,6 +357,11 @@ class FilterTest(TasteCase):
         rules = self.rules({"item": "mushrooms", "stance": "dislike"})
         for asked in ("pizza without mushrooms", "pizza uden champignon", "pizza, no mushrooms"):
             self.assertIsNotNone(taste.avoided("Pizza funghi med champignon", rules, asked), asked)
+
+    def test_a_plural_in_ies_counts_for_one(self):
+        rules = self.rules({"item": "cookies", "stance": "dislike"}, {"item": "cherries", "stance": "dislike"})
+        for text in ("Chocolate chip cookie", "Cookies", "Cherry pie"):
+            self.assertIsNotNone(taste.avoided(text, rules), text)
 
     def test_free_food_categories_reach_the_filter(self):
         taste.add([{"item": "pineapple", "stance": "dislike", "category": "fruit"}])

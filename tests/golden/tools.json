@@ -1994,7 +1994,7 @@
   },
   {
    "name": "taste_add",
-   "description": "Log what Alex or someone he knows likes or dislikes, one or several entries at once. Call it whenever he states a like or dislike (\"I hate mushrooms\", \"Alex loves sushi\", \"no potato on pizza\"), for food, clothing, style, places, sites, music or anything else. person is left out for Alex himself; anyone else is logged at low certainty, since it is second hand. context scopes a stance: potato disliked on pizza, liked on its own. aspiration toward when he wants to come to like it, away when he wants to move away from it. Saying the same item again replaces it. Confirm in a few words.",
+   "description": "Log what Alex or someone he knows likes or dislikes, one or several entries at once. Call it whenever he states a like or dislike (\"I hate mushrooms\", \"Alex loves sushi\", \"no potato on pizza\"), for food, clothing, style, places, sites, music or anything else. person is left out for Alex himself; anyone else is logged at low certainty, since it is second hand. context scopes a stance: potato disliked on pizza, liked on its own. aspiration toward when he wants to come to like it, away when he wants to move away from it. Saying the same item again replaces it, but an allergy he stated stays until he says otherwise. Confirm in a few words.",
    "inputSchema": {
     "type": "object",
     "properties": {

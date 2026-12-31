@@ -27,15 +27,39 @@ TASTE_COLUMNS = ("person", "person_key", "category", "item", "item_key", "contex
                  "certainty", "source", "aspiration", "created", "updated")
 
 
-def put_taste(entry):
-    """Writes one taste entry, replacing the one with the same person, category, item and context.
-    Returns (id, "added" or "updated")."""
+class Held(Exception):
+    """An entry that stays as it is."""
+
+    def __init__(self, row):
+        super().__init__(row["item"])
+        self.row = row
+
+
+def key(entry):
+    return tuple(entry[name] for name in ("person_key", "category", "item_key", "context_key"))
+
+
+def same(entry):
+    """The stored entry with the same person, category, item and context, or None."""
+    with db.read() as conn:
+        row = conn.execute(
+            "SELECT id, %s FROM tastes WHERE person_key = ? AND category = ? AND item_key = ? AND context_key = ?" % ", ".join(TASTE_COLUMNS),
+            (entry["person_key"], entry["category"], entry["item_key"], entry["context_key"]),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def put_taste(entry, holds=lambda row: False):
+    """Writes one taste entry, replacing the one with the same person, category, item and context, unless holds says
+    that one stays. Returns (id, "added" or "updated")."""
     with db.write() as conn:
         row = conn.execute(
-            "SELECT id, created FROM tastes WHERE person_key = ? AND category = ? AND item_key = ? AND context_key = ?",
+            "SELECT * FROM tastes WHERE person_key = ? AND category = ? AND item_key = ? AND context_key = ?",
             (entry["person_key"], entry["category"], entry["item_key"], entry["context_key"]),
         ).fetchone()
         if row is not None:
+            if holds(dict(row)):
+                raise Held(dict(row))
             names = [name for name in TASTE_COLUMNS if name != "created"]
             conn.execute(
                 "UPDATE tastes SET %s WHERE id = ?" % ", ".join(f"{name} = ?" for name in names),
