@@ -76,7 +76,7 @@ PART = Part(
         Row("checkins.github", "speaks", "Tells you about GitHub"),
         Row("checkins.github_builds", "speaks", "Tells you when a build fails"),
     ),
-    keys=("lock", "asks", "origin", "proactive", "checkins", "interview", "ears", "screen", "restart.listen",
+    keys=("lock", "asks", "origin", "proactive", "checkins", "interview", "ears", "screen", "restart.listen", "restart.shown_at",
           "route.desktop_threshold", "route.desktop_light_threshold"),
     triggers=(
         Trigger("github.build", "A build fails", "The newest run of a workflow on the default branch of one of his repositories failed.",
