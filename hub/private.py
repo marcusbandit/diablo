@@ -9,6 +9,7 @@ outgoing() finds the text: the command itself, the files it hands to gh, what gi
 the commits a push would send. Who wrote a commit is public and not looked at, nor is his GitHub handle.
 """
 
+import glob
 import json
 import os
 import re
@@ -17,7 +18,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from . import approval, localenv, sandbox, sensitive, shellread, tools
+from . import approval, ghline, localenv, sandbox, sensitive, shellread, tools
 
 STRICT = {"a private key", "an API key", "a GitHub token", "a Slack token", "an AWS key", "a Google key", "a bot token", "a web token",
           "a personal id number"}
@@ -187,15 +188,18 @@ def holds(text, known=None):
 
 CURL_SENDS = re.compile(r"(?:^| )(?:-[a-zA-Z]*X ?(?:POST|PUT|PATCH)\b|--request[ =](?:POST|PUT|PATCH)\b|-[sSfLkivg]*[dFT]|--(?:data|json|form|upload-file|post-|body-)"
                         r"|(?:POST|PUT|PATCH) )")
-GH_WRITES = {
-    "pr": {"create", "edit", "comment", "review", "merge", "close", "reopen"}, "issue": {"create", "edit", "comment", "close", "reopen"},
-    "release": {"create", "edit", "upload"}, "gist": {"create", "edit"}, "repo": {"create", "edit"}, "label": {"create", "edit"},
-    "discussion": {"create", "edit", "comment"},
-}
-SAYS = {"echo", "printf", "date", "git", "gh", "basename", "dirname", "pwd", "mktemp", "seq", "wc", "tr", "test", "[", "true", "false", ":"}
+SAYS = {"echo", "which", "printf", "date", "git", "gh", "basename", "dirname", "pwd", "mktemp", "seq", "wc", "tr", "test", "[", "true", "false", ":"}
 PRINTS_FILES = {"cat", "head", "tail", "sort", "uniq", "cut"}
 PRINTS_PARTS = {"sed", "jq", "grep", "awk"}
-LEAVES_AS_IS = SAYS | PRINTS_FILES | PRINTS_PARTS | {"rm", "ls", "chmod", "touch", "mkdir", "stat", "file", "diff", "cmp", "less", "cd"}
+LEAVES_AS_IS = SAYS | PRINTS_FILES | PRINTS_PARTS | shellread.DECLARES | {"rm", "ls", "chmod", "touch", "mkdir", "stat", "file", "diff", "cmp", "less", "cd"}
+READS_INTO = {"read": "adinNptu", "mapfile": "cCdnOsu", "readarray": "cCdnOsu"}
+LOOPS_OVER = re.compile(r"\bfor\s+(\w+)\s+in\s+([^;\n]*)")
+INNER = re.compile(r"\$\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)")
+ARG_FILE = re.compile(r"\bxargs\b(?:\s+-(?!a)\S+|\s+\d+)*?\s+(?:-a\s*|--arg-file[= ])(\S+)")
+BINARY = re.compile(r"\.(?:apk|aab|zip|gz|tgz|xz|zst|bz2|png|jpe?g|webp|gif|mp4|webm|exe|msi|dmg|deb|rpm|appimage|wasm|so|whl|jar)$", re.I)
+FILTERS_TAKE = {"cut": "dfbc", "head": "nc", "tail": "nc", "sort": "kt", "awk": "Fv", "uniq": "fsw"}
+EITHER = re.compile(r"(?<!\$)\{([^{}]*,[^{}]*)\}")
+DONE_WITH = re.compile(r"\bdone\s*<<")
 NEW_FILES_MAX = 2000
 COMMITS = {"commit", "push", "tag", "merge", "am", "cherry-pick", "revert", "notes"}
 
@@ -213,10 +217,8 @@ def writes(command):
         return verb(command)[0] in COMMITS
     line = " ".join(command.words)
     if command.name == "gh":
-        plain = [word for word in command.words[1:] if not word.startswith("-")]
-        if plain[:1] == ["api"]:
-            return re.search(r"(?:-X|--method)[ =]?(?:POST|PUT|PATCH)\b|(?:^| )(?:-[fF]|(?:--field|--raw-field|--input)\b)", line, re.I) is not None
-        return any(group in GH_WRITES and GH_WRITES[group] & set(plain[at + 1:at + 2]) for at, group in enumerate(plain[:2]))
+        gh = ghline.read(command.words[1:])
+        return gh.sends or bool(gh.alias) and any(writes(each) for each in shellread.read(gh.alias, command.host, command.cwd))
     if command.name in ("curl", "wget", "http", "xh"):
         return "github.com" in line and CURL_SENDS.search(line) is not None
     return "github.com" in line and shellread.CODE.match(command.name) is not None
@@ -231,7 +233,7 @@ def outgoing(text, host="", cwd=""):
     if not any(writes(command) for command in commands):
         return
     yield "the command", SSH_TARGET.sub(" ", text)
-    made, adds, committed = {}, [], False
+    made, adds, committed, looped = {}, [], False, _looped(text, commands)
     for command in commands:
         if writes(command):
             for run in command.runs:
@@ -242,9 +244,22 @@ def outgoing(text, host="", cwd=""):
                 yield from _commits(command, made, adds)
                 committed = True
             elif command.name == "gh":
+                gh = ghline.read(command.words[1:])
+                if gh.alias:
+                    raise Unread("what a new alias would send")
+                told = [value for option, value in gh.options if option not in ("-R", "--repo")] + (list(gh.rest) if gh.group in ("release", "label", "gist") else [])
+                if given := looped.intersection(name for value in told for name in shellread.USED.findall(value)):
+                    raise Unread(f"what ${min(given)} holds")
+                if "xargs" in text and (command.fed or command.reads or command.stdin):
+                    yield from _piped(command, made)
+                if gh.group == "release":
+                    for given in (given for name, given in LOOPS_OVER.findall(text) if name in {each for word in gh.rest for each in shellread.USED.findall(word)}):
+                        for path in (path for word in given.split() if "$" not in word for path in _matching(word, command)):
+                            yield from _file(path, command, made, must=False)
+                for path in ARG_FILE.findall(text):
+                    yield from _file(path.strip("'\""), command, made)
                 yield from _handed(command, made)
-                plain = [word for word in command.words[1:] if not word.startswith("-")]
-                if plain[:2] == ["pr", "create"] or plain[:2] == ["repo", "create"] and "--push" in command.words:
+                if gh.verb in ("create", "new") and (gh.group == "pr" or gh.group == "repo" and gh.has("--push")):
                     if command.host or _git(["rev-parse", "--is-inside-work-tree"], _place(command), "", quiet=True).strip() == "true":
                         yield from _unpushed(command, [])
             else:
@@ -252,6 +267,46 @@ def outgoing(text, host="", cwd=""):
         elif command.name == "git" and verb(command)[0] in ("add", "stage", "rm", "mv"):
             adds.append(command)
         _note(command, made)
+
+
+def _looped(text, commands):
+    """The names a loop or read fills with what only running the line tells."""
+    names = {name for name, given in LOOPS_OVER.findall(text) if re.search(r"[$`]", given) and not _only_says(f"echo {given}", text)}
+    heredoc = DONE_WITH.search(text) and "$(" not in text[DONE_WITH.search(text).end():] and not re.search(r"\bdone\s*<(?!<)", text)
+    for command in commands:
+        if command.name not in READS_INTO or command.fed and _only_says(command.fed, text):
+            continue
+        if not command.fed and not command.reads and (heredoc if not command.stdin else "$(" not in command.stdin and not names.intersection(shellread.USED.findall(command.stdin))):
+            continue
+        words, letters = list(command.words[1:]), READS_INTO[command.name]
+        while words and words[0].startswith("-"):
+            word = words.pop(0)
+            if words and word[-1] in letters:
+                names.add(words.pop(0))
+        names |= {*words, "REPLY", "MAPFILE"}
+    return names
+
+
+def _only_says(line, text=""):
+    """Whether what a line prints comes from GitHub, a count or the line itself, not from a file of his. text is the whole
+    line it stands in, where a name it uses is given its value."""
+    left = INNER.sub("", line)
+    for name in shellread.USED.findall(left):
+        put = re.search(rf"\b{name}=([^\n;]*)", text)
+        if put is None or re.search(r"[$`]", put[1]):
+            return False
+    try:
+        return all(each.name in SAYS or each.fed and not each.reads and (each.name in PRINTS_FILES and not _named(each) or each.name in PRINTS_PARTS and len(_named(each)) < 2)
+                   for each in shellread.read(line))
+    except shellread.Unreadable:
+        return False
+
+
+def _named(command):
+    """The words of a filter that are no option, count or an option's value."""
+    takes = FILTERS_TAKE.get(command.name, "")
+    return [word for before, word in zip(command.words, command.words[1:]) if not word.startswith("-") and not word.isdigit()
+            and not (len(before) == 2 and before[0] == "-" and before[1] in takes)]
 
 
 def _key(path, command):
@@ -295,7 +350,7 @@ def _printed(commands, made):
             continue
         if command.name not in PRINTS_FILES | PRINTS_PARTS:
             raise Unread(f"what {command.name} prints")
-        given = [word for word in command.words[1:] if not word.startswith("-") and not word.isdigit()]
+        given = _named(command)
         paths = given if command.name in PRINTS_FILES else given[1:]
         if not (paths or command.reads or command.stdin or command.fed):
             raise Unread(f"what {command.name} is given")
@@ -333,19 +388,47 @@ def _given(words, letters, names, plain=""):
 
 def _handed(command, made):
     """The files gh is told to send."""
-    words = command.words[1:]
-    plain = [word for word in words if not word.startswith("-")]
-    if plain[:1] == ["api"]:
-        files = [value if name == "--input" else value.partition("=")[2][1:] for name, value in _given(words, "F", ("--field", "--input"))
-                 if name == "--input" or value.partition("=")[2].startswith("@")]
-    else:
-        files = [value for _, value in _given(words, "F", ("--body-file", "--notes-file"), "dfwe")]
-        if plain[:2] == ["release", "upload"] or plain[:1] == ["gist"] or plain[:2] == ["release", "create"]:
-            for word in plain[2:]:
-                word = word.partition("#")[0]
-                yield from _file(word, command, made, must=_key(word, command) in made)
+    gh = ghline.read(command.words[1:])
+    files, maybe = [], []
+    for name, value in gh.options:
+        if (gh.group, gh.verb) == ("workflow", "run") or gh.group == "api":
+            if name == "--input":
+                files.append(value)
+            elif name in ("-F", "--field") and value.partition("=")[2].startswith("@"):
+                files.append(value.partition("=")[2][1:])
+        elif name in ("-F", "--body-file", "--notes-file", "--from-file", "--env-file") or gh.group == "variable" and name == "-f":
+            files.append(value)
+        elif name in ("-T", "--template", "--recover") and gh.verb in ("create", "new"):
+            maybe.append(value)
+        elif name == "--attach" or gh.group == "gist" and name in ("-a", "--add"):
+            files += _matching(value.partition("#")[0], command)
+    if (gh.group, gh.verb) == ("workflow", "run") and gh.has("--json"):
+        files.append("-")
+    if (gh.group, gh.verb) == ("variable", "set") and not files and not gh.last("-b", "--body"):
+        files.append("-")
+    if gh.group == "gist" and gh.verb in ("create", "new"):
+        files += [each for word in gh.rest or ("-",) for each in _matching(word, command)]
+    elif gh.group in ("release", "gist") or (gh.group, gh.verb) == ("issue", "artifact"):
+        for word in gh.rest[2 if gh.group == "issue" else 1:]:
+            into = files if gh.group == "gist" and word in ghline.STDIN else maybe
+            into += _matching(word.partition("#")[0], command)
+    for value in maybe:
+        yield from _file(value, command, made, must=_key(value, command) in made)
     for value in files:
-        yield from _piped(command, made) if value == "-" else _file(value, command, made)
+        yield from _piped(command, made) if value in ghline.STDIN else _file(value, command, made)
+
+
+def _matching(word, command):
+    """The files a word stands for, when the shell would fill it in."""
+    if either := EITHER.search(word):
+        return [each for part in either[1].split(",") for each in _matching(word[:either.start()] + part + word[either.end():], command)]
+    if not re.search(r"[*?\[]", INNER.sub("", word)):
+        return [word]
+    if BINARY.search(word):
+        return []
+    if command.host or "$" in word:
+        raise Unread(f"the files {word}")
+    return glob.glob(shellread.joined(command.cwd, word)) or [word]
 
 
 def _sent(command, made):
@@ -365,7 +448,7 @@ def _sent(command, made):
     if command.name in ("http", "xh"):
         files += [found[1] for word in words if (found := re.match(r"[\w-]*(?::?=)?@(.+)", word))]
     for value in files:
-        yield from _piped(command, made) if value in ("-", ".") else _file(value, command, made)
+        yield from _piped(command, made) if value in {*ghline.STDIN, "."} else _file(value, command, made)
     if command.fed and not command.stdin and not files:
         yield from _piped(command, made)
 
@@ -468,7 +551,7 @@ def _commits(command, made, adds):
         yield from _unpushed(command, rest)
         return
     for _, value in _given(rest, "F", ("--file",), "aqsvenpzio"):
-        yield from _piped(command, made) if value == "-" else _file(value, command, made)
+        yield from _piped(command, made) if value in ghline.STDIN else _file(value, command, made)
     if what != "commit":
         return
     place = _place(command)

@@ -23,7 +23,8 @@ hub/agent.py asks the same `rules.refusal()` before each tool of the API brains.
 
 A Bash call first meets hub/rules.sh, a plain `sh` that looks for a telling word, so `ls` never starts Python. With
 one, hub/shellread.py reads the line the way a shell would and says which commands it runs, on which
-machine and as whom. `grep sudo notes.txt` is a grep.
+machine and as whom. `grep sudo notes.txt` is a grep. hub/ghline.py reads a `gh` line the way gh does, so `-R` may stand anywhere, and every verb
+that is not known to only look counts as sending text. `$(<notes.md)`, an exported variable and `/dev/stdin` are followed to the file they stand for.
 
 The time limit is the CLI's own: `CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` (footprint.environment) hands
 a running command to the background, so nothing is guessed and nothing runs twice. The CLI skips one that
