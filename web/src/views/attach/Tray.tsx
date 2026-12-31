@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { seenUrl } from "../../lib/seen";
 import { fill, WORDS } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
 import type { Attached } from "./files";
@@ -32,9 +33,13 @@ function Preview({ file }: { file: File }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!file.type.startsWith("image/")) return;
-    const mine = URL.createObjectURL(file);
-    setUrl(mine);
-    return () => URL.revokeObjectURL(mine);
+    let left = false;
+    const mine = seenUrl(file);
+    void mine.then((seen) => !left && setUrl(seen));
+    return () => {
+      left = true;
+      void mine.then((seen) => seen && URL.revokeObjectURL(seen));
+    };
   }, [file]);
   return url ? <img src={url} alt="" onError={() => setUrl(null)} /> : <Icon name="paperclip" size={14} />;
 }

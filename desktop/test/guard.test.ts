@@ -6,7 +6,7 @@ const CONNECT = "diablo-app://connect/index.html";
 
 test("only the hub's own pages open in the app", () => {
   expect(doorFor(`${HUB}/app/#/tasks`, HUB)).toBe("inside");
-  expect(doorFor(`blob:${HUB}/1-2-3`, HUB)).toBe("inside");
+  expect(doorFor(`blob:${HUB}/1-2-3`, HUB)).toBe("still");
   for (const url of ["https://example.com/", "http://hubbox/app/", "https://hubbox:8755/app/", "http://hubbox.example.com:8755/app/", "mailto:you@example.com"]) expect(doorFor(url, HUB)).toBe("browser");
   for (const url of ["file:///etc/passwd", "javascript:alert(1)", "smb://box/share", "ms-settings:", "blob:https://example.com/1", "data:text/html,hi", "nonsense"]) expect(doorFor(url, HUB)).toBe("refuse");
   expect(doorFor(`${HUB}/app/`, null)).toBe("browser");

@@ -63,7 +63,7 @@ def written(row, found, ended):
     """The document."""
     zone = owner.zone()
     began, over = (dt.datetime.fromtimestamp(each, zone) for each in (row["joined"] or row["at"], ended))
-    head = f"{began:%A %-d %B %Y, %H:%M} to {over:%H:%M}, {SERVICES[row['service']]}"
+    head = f"{began:%A} {began.day} {began:%B %Y, %H:%M} to {over:%H:%M}, {SERVICES[row['service']]}"
     parts_ = [("", "\n\n".join(each for each in (head, ", ".join(map(plain, row["people"]))) if each)), ("Decisions", bullets(map(plain, found["decisions"]))),
               ("Who does what", bullets(task(each) for each in found["todo"] if plain(each.get("what")))), ("Open", bullets(map(plain, found["open"]))),
               ("Notes", "\n\n".join(f"### {plain(each['title'])}\n\n{points}" for each in found["topics"] if (points := bullets(map(plain, each["points"])))))]

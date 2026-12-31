@@ -7,6 +7,7 @@ import { useFileUrl } from "../lib/fileUrl";
 import { str } from "../lib/format";
 import { arr, Card, useBlockCtx, type BlockProps, type Rec } from "./core";
 import { diffLines, sandboxDoc, tabDoc } from "./pure";
+import { Viewer } from "../views/attach/Viewer";
 import { OpenPage } from "../views/browser/OpenPage";
 
 export function Code({ block }: BlockProps) {
@@ -39,13 +40,24 @@ export function Image({ block }: BlockProps) {
   const fileId = block.file ? str(block.file) : null;
   const remote = !fileId && /^https?:\/\//.test(str(block.url)) ? str(block.url) : null;
   const stored = useFileUrl(fileId);
-  const src = remote ?? stored.url;
+  const [open, setOpen] = useState(false);
   const title = str(block.title) || str(block.name) || "Picture";
+  if (fileId && stored.url) {
+    const file = { id: fileId, name: str(block.name) || title, size: Number(block.size) || 0, media_type: str(block.media_type) };
+    return (
+      <Card block={block} title={title} tone="var(--t-doc)" className="flush" right={<button type="button" className="ghost small" onClick={() => setOpen(true)} title="Open the picture"><Icon name="open" size={14} /></button>}>
+        <button type="button" className="picture" onClick={() => setOpen(true)} title={str(block.caption) || title}>
+          <img src={stored.url} alt={str(block.caption) || title} />
+        </button>
+        {open ? <Viewer files={[file]} at={fileId} onMove={() => {}} onClose={() => setOpen(false)} /> : null}
+      </Card>
+    );
+  }
   return (
-    <Card block={block} title={title} tone="var(--t-doc)" className="flush" right={src ? <a href={src} target="_blank" rel="noopener noreferrer" title="Open the picture in a new tab"><Icon name="open" size={14} /></a> : null}>
-      {src ? (
-        <a href={src} target="_blank" rel="noopener noreferrer" className="picture" title={str(block.caption) || title}>
-          <img src={src} alt={str(block.caption) || title} loading="lazy" />
+    <Card block={block} title={title} tone="var(--t-doc)" className="flush" right={remote ? <a href={remote} target="_blank" rel="noopener noreferrer" title="Open the picture in a new tab"><Icon name="open" size={14} /></a> : null}>
+      {remote ? (
+        <a href={remote} target="_blank" rel="noopener noreferrer" className="picture" title={str(block.caption) || title}>
+          <img src={remote} alt={str(block.caption) || title} loading="lazy" />
         </a>
       ) : (
         <div className="empty-line">{stored.failed ? "The hub did not send the picture" : "Loading the picture"}</div>

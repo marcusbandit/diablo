@@ -238,12 +238,14 @@ function makeWindow(visible: boolean): void {
   void begin(asked?.startsWith(APP_PATH) ? asked : APP_PATH);
 }
 
+const noScripts = (contents: WebContents) => (contents as WebContents & { getLastWebPreferences?(): { javascript?: boolean } | null }).getLastWebPreferences?.()?.javascript === false;
+
 /** Keeps every page inside the hub's own address, and sends the rest to the browser. */
 function guard(contents: WebContents): void {
   const leave = (e: Electron.Event, url: string) => {
     if (url.split(/[?#]/)[0] === connectUrl && contents === win?.webContents && !contents.getURL().startsWith("http")) return;
     const door = doorFor(url, store.kept.hub);
-    if (door === "inside") return;
+    if (door === "inside" || (door === "still" && noScripts(contents))) return;
     e.preventDefault();
     if (door === "browser") void shell.openExternal(url);
   };
@@ -254,8 +256,8 @@ function guard(contents: WebContents): void {
   contents.setWindowOpenHandler(({ url }) => {
     const door = doorFor(url, store.kept.hub);
     if (door === "browser") void shell.openExternal(url);
-    if (door !== "inside") return { action: "deny" };
-    return { action: "allow", overrideBrowserWindowOptions: { width: 980, height: 760, backgroundColor: ground(), autoHideMenuBar: true, title: W.name, webPreferences: { ...SAFE, preload: undefined } } };
+    if (door !== "inside" && door !== "still") return { action: "deny" };
+    return { action: "allow", overrideBrowserWindowOptions: { width: 980, height: 760, backgroundColor: ground(), autoHideMenuBar: true, title: W.name, webPreferences: { ...SAFE, preload: undefined, javascript: door === "inside" } } };
   });
 }
 

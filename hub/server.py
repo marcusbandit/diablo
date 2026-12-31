@@ -1798,7 +1798,7 @@ def download_file(file_id: str, _: dict = Depends(require_token)):
     record = files.get(file_id)
     if record is None:
         raise HTTPException(status_code=404, detail="no such file")
-    return FileResponse(record["path"], media_type=record["media_type"], filename=record["name"])
+    return FileResponse(record["path"], media_type=record["media_type"], filename=record["name"], headers=files.HEADERS)
 RUNNING = set()
 
 

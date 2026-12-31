@@ -206,7 +206,7 @@ def label(kind, target, detail="", name=""):
 
 
 def day(ts):
-    return time.strftime("%-d %b %Y", time.localtime(ts))
+    return time.strftime("%d %b %Y", time.localtime(ts)).removeprefix("0")
 
 
 def because(rule):

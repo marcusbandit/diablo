@@ -29,6 +29,7 @@ KEEP_DAYS = 90
 IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
 TEXT_TYPES = ("application/json", "application/xml", "application/x-yaml", "application/toml", "application/x-sh")
 ID = re.compile(r"^[0-9a-f]{24}$")
+HEADERS = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'"}
 
 
 class FileProblem(ValueError):

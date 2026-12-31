@@ -242,7 +242,7 @@ def panel(section):
     def item(row):
         name = row["sender_name"] or row["sender"]
         facts = [{"label": "From", "value": f"{row['sender_name']} <{row['sender']}>" if row["sender_name"] else row["sender"]},
-                 {"label": "Received", "value": dt.datetime.fromtimestamp(row["received"]).strftime("%a %-d %b, %H:%M")},
+                 {"label": "Received", "value": "{0:%a} {0.day} {0:%b, %H:%M}".format(dt.datetime.fromtimestamp(row["received"]))},
                  {"label": "Inbox", "value": emails.get(row["account"], "") or row["account"]}]
         if row["replied"]:
             facts.append({"label": "Diablo answered", "value": row["replied"].splitlines()[0][:160]})

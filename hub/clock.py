@@ -189,7 +189,7 @@ def now(place=None, at=None):
     if there is None:
         return f"I do not know which time zone {place} is in."
     name, zone, moment = there
-    return f"{name}: {moment.strftime('%A %-d %B %Y, %H:%M')}, {zone} ({moment.strftime('%Z')})."
+    return f"{name}: {moment:%A} {moment.day} {moment:%B %Y, %H:%M}, {zone} ({moment.strftime('%Z')})."
 
 
 TOOLS = owner.fill_all([

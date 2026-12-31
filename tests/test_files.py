@@ -221,6 +221,16 @@ class TestNewObjectKinds(FilesCase):
         self.assertIn("no attached file", agent.object_problem({"kind": "image", "file": "a" * 24}))
         self.assertEqual(agent.object_problem({"kind": "image", "url": "https://example.com/a.png"}), "")
 
+    def test_an_image_by_id_is_a_stored_picture(self):
+        kept = files.save(PNG, "chart.png", "image/png")["id"]
+        drawing = files.save(b"<svg xmlns='http://www.w3.org/2000/svg'/>", "chart.svg", "image/svg+xml")["id"]
+        for file_id in (kept, drawing):
+            self.assertEqual(agent.object_problem({"kind": "image", "file": file_id}), "")
+        page = files.save(b"<!doctype html><p>Hello", "page.html", "text/html")["id"]
+        self.assertIn("must be png", agent.object_problem({"kind": "image", "file": page}))
+        named = files.save(b"<!doctype html><p>Hello", "page.png", "image/png")["id"]
+        self.assertIn("no picture", agent.object_problem({"kind": "image", "file": named}))
+
     def test_the_tool_lists_the_new_kinds(self):
         tool = tools.spec("emit_object")
         kinds = tool["inputSchema"]["properties"]["kind"]["enum"]
