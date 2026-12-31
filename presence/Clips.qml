@@ -59,6 +59,7 @@ Row {
 
                 Text {
                     visible: text !== ""
+                    textFormat: Text.PlainText
                     text: clip.modelData.name
                     color: triangle.fill
                     font.family: clips.style.family

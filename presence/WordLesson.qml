@@ -46,6 +46,7 @@ Column {
             anchors.rightMargin: 14
             anchors.bottom: word.bottom
             anchors.bottomMargin: 4
+            textFormat: Text.PlainText
             text: lesson.shown?.word.meaning ?? ""
             color: lesson.style.text
             font.family: lesson.style.family
@@ -110,6 +111,7 @@ Column {
                 Text {
                     width: parent.width
                     visible: text !== ""
+                    textFormat: Text.PlainText
                     text: example.modelData.meaning ?? ""
                     color: lesson.style.text
                     font.family: lesson.style.family
@@ -133,6 +135,7 @@ Column {
 
     Text {
         visible: (lesson.shown?.more ?? 0) > 0
+        textFormat: Text.PlainText
         text: Practice.fill(Practice.WORDS.more, { n: lesson.shown?.more ?? 0 })
         color: moreArea.containsMouse ? lesson.style.strong : lesson.style.text
         font.family: lesson.style.family
