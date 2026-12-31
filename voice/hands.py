@@ -1623,6 +1623,8 @@ def media_action(action, chooser=None, tree=None):
 class Hands:
     """One act call: the target window, a lazily walked tree, and the pointer to put back."""
 
+    job = False  # an ordinary step of a job he ordered: JOB_RISKY asks too
+
     def __init__(self, target, job=False):
         self.target = target
         self.job = job
