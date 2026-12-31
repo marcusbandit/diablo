@@ -1,5 +1,6 @@
 package com.marcusrosado.diablo.app.groceries
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 const val GROCERIES_PATH = "/v1/sections/groceries/panel"
+private const val DOUBLE_TAP_MS = 300L
 
 class Basket(private val engine: Engine, private val rooms: Rooms, private val scope: CoroutineScope) {
     private class Todo(val errand: Errand, val typed: Boolean)
@@ -32,6 +34,7 @@ class Basket(private val engine: Engine, private val rooms: Rooms, private val s
     private val todo = ArrayDeque<Todo>()
     private var running = false
     private var drafts = 0L
+    private var removed = -DOUBLE_TAP_MS
 
     private fun truth() = readGroceries(rooms[GROCERIES].data) ?: Groceries()
 
@@ -62,7 +65,11 @@ class Basket(private val engine: Engine, private val rooms: Rooms, private val s
     }
 
     fun mark(fate: Fate, item: Grocery) {
-        if (fate != Fate.REMOVE) stay()
+        if (fate == Fate.REMOVE) {
+            val now = SystemClock.uptimeMillis()
+            if (now - removed < DOUBLE_TAP_MS) return
+            removed = now
+        } else stay()
         run(Errand.Mark(fate, item))
     }
 

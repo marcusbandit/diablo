@@ -113,6 +113,16 @@ class GroceriesTest {
     }
 
     @Test
+    fun aDoubleTapOnACrossRemovesOneItem() = page("groceries-cross", Groceries(listOf(milk, pears))) {
+        has(Groceries(listOf(pears)))
+        rule.onNodeWithContentDescription(S.Shop.remove("Oat milk")).performClick()
+        rule.onNodeWithContentDescription(S.Shop.remove("Pears")).performClick()
+        wait("the answer") { diablo.basket.held == null }
+        assertTrue(sees("Pears") && !sees("Oat milk"))
+        assertEquals(listOf("remove" to 1L), asks)
+    }
+
+    @Test
     fun severalThingsAreAddedAtOnce() = page("groceries-add", Groceries(listOf(milk))) {
         val gate = CountDownLatch(1)
         hub.gates["/v1/act"] = gate
