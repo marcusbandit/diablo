@@ -13,6 +13,7 @@ ALLOWED_KEY = "restart.allowed"
 INTERVAL_KEY = "restart.min_interval_s"
 LAST_KEY = "restart.last_at"
 ANNOUNCE_KEY = "restart.announce"
+ASKED_KEY = "restart.asked_at"
 DEFAULT_INTERVAL_S = 300
 EARS_FRESH_S = 60
 KNOWN_EARS_S = 600
@@ -22,6 +23,7 @@ WAIT_S = 180.0
 POLL_S = 1.0
 ANNOUNCE_DELAY_S = 15.0
 ANNOUNCE_MAX_AGE_S = 600
+ANNOUNCE_HOLD_S = 180
 BACK_S = 15
 ASKED_LONG_S = 36 * 3600
 
@@ -184,6 +186,11 @@ def record(outcome, reason, conv, detail=""):
         pass
 
 
+def scheduled():
+    """Whether a restart is on its way."""
+    return _scheduled["conv"] is not None
+
+
 def request(conv, reason, dry_run=False, handover=True):
     conv = conv or brains.MAIN
     reason = " ".join(str(reason or "").split())[:300]
@@ -233,6 +240,8 @@ async def perform(conv, reason, handover=True):
             await asyncio.sleep(POLL_S)
         settings.set_setting(LAST_KEY, str(time.time()))
         settings.set_setting(ANNOUNCE_KEY, json.dumps({"conv": conv, "reason": reason, "at": time.time()}))
+        if handover:
+            settings.set_setting(ASKED_KEY, str(time.time()))
         record("restarting", reason, conv)
         events.publish({"kind": "restarting", "reason": reason, "at": time.time(), "back_s": BACK_S})
         closing.begin()
@@ -258,6 +267,14 @@ def announce_text(note):
     )
 
 
+async def mic_closed():
+    """Waits while he is listened to at the desk right after the restart, so the line about it neither holds up his turn nor
+    comes while the mic is open."""
+    until = time.monotonic() + ANNOUNCE_HOLD_S
+    while time.monotonic() < until and any(waits() for waits in parts.hooks("restart line waits")):
+        await asyncio.sleep(POLL_S)
+
+
 async def announce(deliver):
     """After a self restart, tell the owner in one line, once."""
     try:
@@ -270,6 +287,7 @@ async def announce(deliver):
     if time.time() - float(note.get("at") or 0) > ANNOUNCE_MAX_AGE_S:
         return
     await asyncio.sleep(ANNOUNCE_DELAY_S)
+    await mic_closed()
     conv = note.get("conv") or brains.MAIN
     try:
         turn = await brains.ask(conv, announce_text(note), origin="restart watcher", machine=True)

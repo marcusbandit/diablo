@@ -30,6 +30,10 @@
                                      new mail); interview true keeps Jev's desktop commands out of his
                                      answers; a key already taken answers ok and says nothing; 409
                                      with why when he is busy
+    POST /v1/ears/open               {"key"} listens for his next words without the name, with the
+                                     listening chime, for as long as after a question; a key already
+                                     taken answers ok and opens nothing; 409 with why when he is
+                                     busy, or it is no time for an open mic
     POST /v1/ears/read               {"text", "persona", "message"} reads a chat message aloud, from
                                      the audio he kept of it where there is any (voice/spoken.py);
                                      the card it puts up carries the message's id and the orb
@@ -156,7 +160,7 @@ class Controller:
 
     def __init__(self, live, start_session, listening, set_listening, mic_level, speaker_level, on_wait=None,
                  on_offer=None, busy=None, on_clip=None, on_read=None, on_read_stop=None,
-                 live_state=None, on_live_mute=None, on_live_mode=None):
+                 live_state=None, on_live_mute=None, on_live_mode=None, on_open=None):
         self.live = live
         self.loop_busy = busy or (lambda: "")
         self.start_session = start_session
@@ -169,6 +173,7 @@ class Controller:
         self.on_wait = on_wait
         self.on_offer = on_offer
         self.on_clip = on_clip
+        self.on_open = on_open
         self.on_read = on_read
         self.on_read_stop = on_read_stop
         self.live_state = live_state or (lambda: {"active": False, "muted": False})
@@ -397,6 +402,16 @@ class Controller:
                  **({"persona": persona} if persona else {}),
                  **({"key": str(body["key"])[:120]} if body.get("key") else {})}
         ok, why = self.on_offer(text, **extra)
+        return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
+
+    def open(self, body):
+        if self.on_open is None:
+            return 503, {"error": "the ears open no mic"}
+        with self.lock:
+            setup = self.waiting is not None or (self.session is not None and self.session.active and self.session.holds_mic)
+        if setup or self.playing():
+            return 409, {"ok": False, "why": "busy (a voice setup is running)" if setup else "busy (playing a recording)"}
+        ok, why = self.on_open(str(body.get("key") or "")[:120] or None)
         return (200, {"ok": True}) if ok else (409, {"ok": False, "why": why})
 
     def read(self, body):
@@ -662,6 +677,8 @@ def handler_for(controller):
                     return self._send(*controller.duck(body))
                 if path == "/v1/ears/say":
                     return self._send(*controller.say(body))
+                if path == "/v1/ears/open":
+                    return self._send(*controller.open(body))
                 if path == "/v1/ears/read":
                     return self._send(*controller.read(body))
                 if path == "/v1/ears/read/stop":

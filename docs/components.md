@@ -259,7 +259,8 @@ reference, `".file:name"` in the same folder:
     that tool, what "it" means in his next line, the card the chat shows, and a drawing for a client that shows them.
   - `new thread line`, `(text)`: what a line that asks for a new work thread says, or None.
   - `title in T3`, `(action)`, `machine up`, `(machine)`, and `card held`, `(task, now)`: what the core asks about work in T3.
-  - `restart reasons`, `()`: what a restart of the hub would cut off now.
+  - `restart reasons`, `()`: what a restart of the hub would cut off now, and `restart line waits`, `()`: whether the line
+    that tells him about the last one still has to wait.
   - `reminders ahead`, `()`: the reminders to come.
   - `notes`, `(words, count)`: his notes that hold these words.
   - `out of credits`, `()`: a paid voice or model said its money is gone.

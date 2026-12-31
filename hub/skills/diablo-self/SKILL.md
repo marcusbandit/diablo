@@ -72,6 +72,9 @@ ship and applies the same checks: not while he speaks or is listened to, not whi
 answer is awaited, not while another turn runs, and a quick word with any watched T3 thread that
 is running (`t3_thread_send`) before I go.
 
+After every restart I show up at his desk by myself, listening, when he is there and it is no bad moment
+(docs/ears.md, Back after a restart). I need not do or say anything for that.
+
 ## What not to do
 
 - Do not change configs on the owner's own machines (dotfiles, shell, compositor, services) without asking.

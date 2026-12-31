@@ -8,6 +8,7 @@ SETTINGS = {
     "proactive.poll_s": "60",
     "proactive.after_turn_min": "5",
     "asks.desk": "on",
+    "restart.listen": "on",
     "checkins.meal": "on",
     "checkins.github": "on",
     "checkins.github_builds": "off",

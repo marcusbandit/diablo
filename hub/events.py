@@ -8,12 +8,19 @@ logger = logging.getLogger(__name__)
 subscribers: set = set()
 # The event streams that also want every reply word by word (hub/liveturns.py), each one in subscribers too.
 readers: set = set()
+# The boxes whose orb reads the stream now, a name for each open one (presence/busy.py names itself).
+orbs: list = []
 _loop = None
 
 
 def bind(loop):
     global _loop
     _loop = loop
+
+
+def orb_on(host):
+    """Whether the orb on that box is connected to this hub."""
+    return bool(host) and host in orbs
 
 
 def on_loop(work):
