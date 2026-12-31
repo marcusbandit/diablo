@@ -81,7 +81,9 @@ filled in. The owner's yes counts for one press within an hour, in that conversa
 again right before the press: when a field, the form, its target or the words around it changed, he is asked again. When
 the site asks a question of its own on the press, such as "Delete all?", it is answered no and he is asked with those words. A
 press that went through uses the yes up, whatever came of it: when that is not clear, Diablo has to look and does not press again.
-Only a paired device or his Telegram can say yes. A page that waits for a yes keeps the browser open for an hour.
+On a site of a job he ordered (hub/jobs.py), a named button that only goes on, such as Next, Continue, Verify or
+Send a new code, runs without one, unless it pays, signs in, sends to somebody, deletes, agrees or publishes, or the form
+holds a secret field. Only a paired device or his Telegram can say yes. A page that waits for a yes keeps the browser open for an hour.
 
 A new tab takes the place of the one it came from until it closes. Service workers are off, so no request gets past the guard.
 

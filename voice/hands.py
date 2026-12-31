@@ -54,8 +54,11 @@ LABEL_GAP = 24
 SETTLE = {"click_text": 0.3, "click": 0.3, "click_at": 0.3, "key": 0.2, "type": 0.1, "fill": 0.1,
           "scroll": 0.2, "open": 0.5, "focus": 0.15}
 
+# "Send new code" and the like only ask a site to mail him a code of his own, so they are no send.
 RISKY = re.compile(
-    r"\b(delete|remove|pay|pay now|buy|buy now|purchase|send|submit order|place order|sign out|"
+    r"\b(delete|remove|pay|pay now|buy|buy now|purchase|"
+    r"send(?! (?:a |the |me |another |one more )?(?:new |fresh |verification |login |security |sms |text |one[- ]time |confirmation )?(?:code|link|pin)s?\b)|"
+    r"submit order|place order|sign out|"
     r"log out|logout|uninstall|format|transfer|"
     r"slet|fjern|betal|køb|indsend|bestil|afgiv ordre|log ud|afinstaller|formater|overfør)\b",
     re.I,

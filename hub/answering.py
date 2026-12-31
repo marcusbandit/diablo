@@ -4,7 +4,9 @@ A question asked with ask_user stays open, with its buttons in his apps and its 
 desk, until he really answers it. Each line he says or types while one is open is judged here:
 
 - rule: an option by its number or label ("two", "option three", "Hall A"), or an Always on an
-  approval, is a pick at once (questions.parse_answer), and a whole line that drops it ("let it go")
+  approval, is a pick at once (questions.parse_answer). So is a whole line that is a clear yes, also with words around it that
+  limit nothing ("Yes, you are in control", "Yes, and stop asking. Do it all"), on a question with one yes option (plain_yes).
+  A whole line that drops it ("let it go")
   is an answer in his own words. A short line that only asks for time
   ("give me a moment", "let me think", "hold on") and a question about the options ("what does
   option two mean?") are no answer, also at once.
@@ -133,6 +135,9 @@ def by_rule(question, text, spoken=False):
     choices, always = questions.parse_answer(question, text)
     if choices is not None:
         return Verdict("pick", choices, always)
+    yes = plain_yes(question, text)
+    if yes is not None:
+        return Verdict("pick", [yes])
     words = questions._words(text)
     if not words:
         return Verdict("other")
@@ -151,6 +156,18 @@ def by_rule(question, text, spoken=False):
         if heard is not None:
             return Verdict("pick", [heard])
     return None
+
+
+def plain_yes(question, text):
+    """The one option that says yes, when his whole line is a clear yes to the question (plainyes.read), with words around it that
+    limit nothing: "Yes, you are completely in control right now", "Yes, and stop asking me. Just do it all". Never on a card that
+    spends money, where he says what he buys, nor on one he may pick several options of."""
+    if question.get("money") or question.get("multi") or question.get("plain"):
+        return None
+    yeses = [index for index, option in enumerate(question.get("options") or []) if questions._words(option.get("label"))[:1] in (["yes"], ["ja"])]
+    if len(yeses) != 1:
+        return None
+    return yeses[0] if plainyes.read(text, asked=str(question.get("question") or "")).said == "yes" else None
 
 
 def weighty(question):

@@ -7,7 +7,7 @@ import shlex
 import socket
 import uuid
 
-from ... import deskbox, owner, sandbox
+from ... import deskbox, jobs, owner, sandbox
 
 HANDS_WINDOW = {"type": "string", "description": "front (the default), a window address, or part of an app class or title"}
 
@@ -89,7 +89,7 @@ TOOLS = owner.fill_all([
     },
     {
         "name": "act_on_desktop",
-        "description": "Do a task on {owner}'s desktop using real user input only (smooth visible mouse movement, clicks, wheel scroll, and keyboard events; never hyprctl dispatch, xdg-open, playerctl, or accessibility actions). Steps run in order and stop at the first failure. The result holds the front window, controls, text and recorded input events. Steps: {do: focus} brings the window forward via real keys/mouse; {do: click_text, text, near?, button?, double?} moves the mouse visibly to visible words and clicks; {do: click, id, name?} moves the mouse visibly to a control from read_window and clicks; {do: click_at, x, y}; {do: fill, field?, text} clicks the field, selects all and types; {do: type, text}; {do: key, key} such as ctrl+t, ctrl+l, Return or super+1; {do: scroll, direction, amount?}; {do: open, target} opens a URL in the browser via Ctrl+T/Ctrl+L/typing/Return or an app via the launcher keybind; {do: wait, seconds} up to 5. To play a video or open a site, finish the whole flow through the UI (pick a sensible video and click play, never stop at a channel page). Risky clicks (delete, remove, pay, buy, send, sign out, uninstall, transfer) return needs_confirm until {owner} says yes. Nothing runs while the screen is locked.",
+        "description": "Do a task on {owner}'s desktop using real user input only (smooth visible mouse movement, clicks, wheel scroll, and keyboard events; never hyprctl dispatch, xdg-open, playerctl, or accessibility actions). Steps run in order and stop at the first failure. The result holds the front window, controls, text and recorded input events. Steps: {do: focus} brings the window forward via real keys/mouse; {do: click_text, text, near?, button?, double?} moves the mouse visibly to visible words and clicks; {do: click, id, name?} moves the mouse visibly to a control from read_window and clicks; {do: click_at, x, y}; {do: fill, field?, text} clicks the field, selects all and types; {do: type, text}; {do: key, key} such as ctrl+t, ctrl+l, Return or super+1; {do: scroll, direction, amount?}; {do: open, target} opens a URL in the browser via Ctrl+T/Ctrl+L/typing/Return or an app via the launcher keybind; {do: wait, seconds} up to 5. To play a video or open a site, finish the whole flow through the UI (pick a sensible video and click play, never stop at a channel page). In a job {owner} ordered, its ordinary steps run without a card (filling in, next, verify, choosing, tabs, closing a tab you opened); when a card is needed, put every step you can foresee in that one call. A [[code:...]] place holder from mail_read in a type or fill text is typed as the login code it stands for. Risky clicks (delete, remove, pay, buy, send to somebody, sign out, uninstall, transfer) return needs_confirm until {owner} says yes. Nothing runs while the screen is locked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -337,12 +337,21 @@ def hands_argv(name, arguments):
     return argv
 
 
-def hands(name, arguments):
-    """Runs diablo-hands on the desktop box and hands back its one JSON line as is."""
+def hands(name, arguments, ctx=None):
+    """Runs diablo-hands on the desktop box and hands back its one JSON line as is. A login code granted to the job he ordered is typed
+    where its place holder stands, and taken out of whatever comes back (hub/jobs.py)."""
+    conv = getattr(ctx, "conv", None) or "main"
     try:
-        argv = hands_argv(name, arguments)
+        argv = hands_argv(name, jobs.fill_codes(conv, arguments) if name == "act_on_desktop" else arguments)
+    except LookupError as error:
+        return json.dumps({"error": str(error)})
     except (TypeError, ValueError) as error:
         return json.dumps({"error": str(error)})
+    return jobs.hide_codes(conv, ran(argv))
+
+
+def ran(argv):
+    """diablo-hands' one JSON line for a command line, or its error."""
     try:
         done = deskbox.run(["./deploy/diablo-hands", *argv], timeout=120 if argv[0] == "act" else 40)
     except deskbox.Unreachable as error:

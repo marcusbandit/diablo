@@ -17,14 +17,20 @@ class Unplain(ValueError):
 class Command(NamedTuple):
     """words as the program gets them, and into, the files it writes. loose: a * or ? the shell still fills in, never at the
     start of a word and never in an option before its =, so it never turns into another option. $(id -u) is read as the
-    number it gives."""
+    number it gives. asked: the lines of the $(...) in it, each of which has to be read like a line too: the value of a variable that only
+    says which screen or session it is about, or a whole word, which split says (its words may become several)."""
 
     words: tuple
     into: tuple = ()
     loose: bool = False
+    asked: tuple = ()
+    split: bool = False
 
 
 HOME = re.compile(r"\$HOME(?=/|\"|[\s;|]|$)")
+RUNTIME = re.compile(r"\$(?:XDG_RUNTIME_DIR\b|\{XDG_RUNTIME_DIR\})")
+SCREEN_VALUE = re.compile(r"(?:XDG_RUNTIME_DIR|WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|DISPLAY)=(\"?)\$\(")
+PLACE_HOLDER = "x"
 UID = "$(id -u)"
 SPACE = re.compile(r"[ \t]+")
 COMMENT = re.compile(r"#[^\n]*")
@@ -34,7 +40,7 @@ JOINED = re.compile(r"[12]?>&[12](?=[\s;|]|$)")
 BARE = re.compile(r"[\w./:,+@%^~=-]+", re.A)
 LOOSE = re.compile(r"[*?]")
 SINGLE = re.compile(r"'([^']*)'")
-DOUBLE = re.compile(r'"([^"$`\\]*)"')
+DOUBLE = re.compile(r'"([^"$`\\]*(?:\$(?="))?)"')
 
 
 def read(text):
@@ -43,7 +49,7 @@ def read(text):
     if any(not (sign.isprintable() or sign in "\n\t") for sign in text):
         raise Unplain("a sign that cannot be seen")
     home = os.path.expanduser("~")
-    commands, words, into, loose, at = [], [], [], False, 0
+    commands, words, into, loose, at, asked, split = [], [], [], False, 0, [], False
     while at < len(text):
         found = SPACE.match(text, at)
         if found:
@@ -55,8 +61,8 @@ def read(text):
         found = BREAK.match(text, at)
         if found:
             if words or into:
-                commands.append(Command(tuple(words), tuple(into), loose))
-            words, into, loose, at = [], [], False, found.end()
+                commands.append(Command(tuple(words), tuple(into), loose, tuple(asked), split))
+            words, into, loose, at, asked, split = [], [], False, found.end(), [], False
             continue
         found = JOINED.match(text, at)
         if found:
@@ -67,12 +73,50 @@ def read(text):
             into.append(found.group(1))
             at = found.end()
             continue
+        value = SCREEN_VALUE.match(text, at)
+        if value or text.startswith("$(", at) and not text.startswith(UID, at):
+            inner, at = _inner(text, (value.end() if value else at + 2), bool(value and value[1]))
+            asked.append(inner)
+            split = split or not value
+            words.append((value[0].partition("=")[0] + "=" if value else "") + PLACE_HOLDER)
+            continue
         word, open_, at = _word(text, at, home)
         words.append(word)
         loose = loose or open_
     if words or into:
-        commands.append(Command(tuple(words), tuple(into), loose))
+        commands.append(Command(tuple(words), tuple(into), loose, tuple(asked), split))
     return commands
+
+
+def _inner(text, at, quoted):
+    """The line inside a $( that starts before at, and where the word ends after its ). Raises Unplain when it does not close as a word."""
+    depth, start, quote = 1, at, ""
+    while at < len(text):
+        sign = text[at]
+        if quote:
+            if sign == quote:
+                quote = ""
+        elif sign in "'\"":
+            quote = sign
+        elif sign == "(":
+            depth += 1
+        elif sign == ")":
+            depth -= 1
+            if not depth:
+                break
+        elif sign == "`" or sign == "\\":
+            raise Unplain(f"a {sign}")
+        at += 1
+    if depth:
+        raise Unplain("a $( that does not close")
+    inner, at = text[start:at], at + 1
+    if quoted:
+        if text[at:at + 1] != '"':
+            raise Unplain("a quoted text with something in it")
+        at += 1
+    if at < len(text) and not text[at].isspace() and text[at] not in ";|&>)":
+        raise Unplain("a $( inside a word")
+    return inner, at
 
 
 def _word(text, at, home):
@@ -82,6 +126,9 @@ def _word(text, at, home):
         if HOME.match(text, at):
             pieces.append(home)
             at += len("$HOME")
+        elif RUNTIME.match(text, at):
+            pieces.append(f"/run/user/{os.getuid()}")
+            at = RUNTIME.match(text, at).end()
         elif text.startswith(UID, at):
             pieces.append(str(os.getuid()))
             at += len(UID)
@@ -120,4 +167,5 @@ def _settled(before):
 def _homely(text, at, home):
     """The quoted text from here on, with $HOME in its place."""
     end = text.find('"', at + 1)
-    return HOME.sub(lambda _: home, text[at:end + 1]) if end > 0 else text[at:]
+    quoted = RUNTIME.sub(lambda _: f"/run/user/{os.getuid()}", HOME.sub(lambda _: home, text[at:end + 1])) if end > 0 else text[at:]
+    return quoted

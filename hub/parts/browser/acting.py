@@ -7,7 +7,7 @@ that sum run once within the hour. The work is done in the hub, since the card i
 
 import time
 
-from ... import doors, outside, owner, questions
+from ... import doors, gate, jobs, outside, owner, questions
 from ..connections import keyring
 from ..connections.store import plain
 from . import handing, link, reading, store
@@ -31,7 +31,8 @@ TOOLS = owner.fill_all([
             "Does things on the page that is open in your browser, one step after another, and answers with the page after them. A step is "
             "click (on), type (on, text, and enter to send it), choose (on, text: the choice of a list), key (text: Enter, Escape, Tab, an "
             "arrow), scroll (text: down, up, top, bottom or a mark) or back. `on` is a mark such as e12 from the last reading. Links, menus, "
-            "boxes, searching and filling a cart run at once. A step that sends, signs in, deletes, confirms or publishes stops and {owner} gets a "
+            "boxes, searching and filling a cart run at once. On a site of the job he ordered, a button that only goes on (next, continue, verify, "
+            "send a new code) runs too. A step that pays, signs in, sends to somebody, deletes, agrees or publishes stops and {owner} gets a "
             "card with it; after his yes call this again with that step and the ones after it. Never write a password, a code or a card number, "
             "and prefer rejecting cookies."
         ),
@@ -111,9 +112,19 @@ def said_yes(conv, digest):
     for question_id in store.asked(conv, digest):
         question = questions.get(question_id) or {}
         answer = question.get("answer") or {}
-        if question.get("state") == "answered" and answer.get("choices") == [YES] and not answer.get("text") and time.time() - float(answer.get("at") or 0) <= store.GOOD_S:
+        if question.get("state") == "answered" and answer.get("choices") == [YES] and gate.only_yes(question) and time.time() - float(answer.get("at") or 0) <= store.GOOD_S:
             return question_id if store.use(question_id) else None
     return None
+
+
+def job_covers(asks, turn):
+    """Whether the job he ordered in this conversation covers this step as an ordinary one: on a site of the job, a button that only
+    goes on (hub/jobs.py). A step that pays never comes here; one that signs in, sends elsewhere, deletes or agrees still asks."""
+    told = outside.turn(turn.guard)
+    if told and told.get("message") is None:
+        return False
+    job = jobs.current(turn.conv)
+    return job is not None and not jobs.page_step(job, asks.get("card") or {})
 
 
 def noted(shown, guard):
@@ -162,7 +173,7 @@ def with_yes(send, turn):
         if asks["digest"] == yes:
             break
         taken = said_yes(turn.conv, asks["digest"])
-        if not taken:
+        if not taken and not job_covers(asks, turn):
             return found, done, ask(asks, turn)
         yes = asks["digest"]
     return found, done, "This step did not go through. Read the page and tell him."

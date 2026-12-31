@@ -9,8 +9,10 @@ which only words the question. It is good for an hour after he gave it, and for 
 that would read differently by now, ask him again. Such a call runs in the hub itself, also when a session made it
 (toolcall.run), so nothing beside the hub can spend a yes or give one back.
 
-A turn that read text from outside is held closer (hub/outside.py): a change waits for his yes too, unless his own words
-ask for it, and the card says where the text came from. What goes out with a key, a card number or a code in it is asked
+A turn that read text from outside is held closer (hub/outside.py): a change waits for his yes too, unless it is an ordinary
+step of the job he ordered (hub/jobs.py) or his own words ask for it, and the card says where the text came from. His yes to
+a card is his yes to its job as well: the steps after it in the same window are ordinary. A yes with words around it that
+limit nothing counts (only_yes), and asking again about a call whose card still waits never puts a new card in its place. What goes out with a key, a card number or a code in it is asked
 about whatever he said Always to.
 
 Every question says what is about to happen, to what and where (asked()), never a bare "Do this?".
@@ -24,7 +26,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import db, fleet, lockguard, outside, permissions, questions, reading, rules, shellread, standing
+from . import db, fleet, jobs, lockguard, outside, permissions, plainyes, questions, reading, rules, shellread, standing
 from .part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK, Tool
 
 logger = logging.getLogger(__name__)
@@ -111,7 +113,7 @@ def waits(tool, arguments, guard):
         kind = does(tool, arguments)
         if strict(tool, kind):
             return True
-        return bool(outside.marks(guard)) and kind != READ and not (kind == ACT and tool.calm) and not (tool.asks and kind in ASKED)
+        return bool(outside.marks(guard)) and kind != READ and not (kind == ACT and (tool.calm or jobs.calm(tool.name, arguments))) and not (tool.asks and kind in ASKED)
     except Exception:
         return True
 
@@ -324,7 +326,31 @@ def digest(tool, arguments, shown):
 
 
 def clear(tool, arguments, ctx):
-    """The verdict on one call, and the question to him when it needs one. It uses up the yes it finds."""
+    """The verdict on one call, and the question to him when it needs one. It uses up the yes it finds. A call that may run tells
+    the job he ordered where it works (hub/jobs.py)."""
+    verdict = weigh(tool, arguments, ctx)
+    if verdict.run:
+        try:
+            jobs.note(ctx.conv, tool.name, arguments)
+        except Exception:
+            logger.exception("the job could not note %s", tool.name)
+    return verdict
+
+
+def job_covers(tool, arguments, ctx):
+    """Whether this call is an ordinary step of the job he ordered in this conversation, in a turn of his own (hub/jobs.py)."""
+    told = outside.turn(ctx.guard)
+    if told and told.get("message") is None:
+        return False
+    try:
+        return jobs.covers(ctx.conv, tool.name, arguments)
+    except Exception:
+        logger.exception("the job could not weigh %s", tool.name)
+        return False
+
+
+def weigh(tool, arguments, ctx):
+    """clear() without what it notes."""
     try:
         if not waits(tool, arguments, ctx.guard):
             return Verdict(True)
@@ -347,6 +373,9 @@ def clear(tool, arguments, ctx):
     if yes:
         return Verdict(True, yes=yes)
     if kind == ACT and not always:
+        if job_covers(tool, arguments, ctx):
+            rules.log("outside", "his job", tool.name, "", "gate", ctx.guard)
+            return Verdict(True)
         if outside.covers(ctx.guard, outside.told(f"{tool.label} ({tool.name})", bound(tool, kind, arguments, {})[0]), sources):
             rules.log("outside", "his words", tool.name, "", "gate", ctx.guard)
             return Verdict(True)
@@ -393,9 +422,16 @@ def said_yes(mark, ctx):
             continue
         answer = question.get("answer") or {}
         yes = (question.get("approval") or {}).get("approve")
-        if question.get("state") == "answered" and answer.get("choices") == [yes] and not answer.get("text") and stands(question) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
+        if question.get("state") == "answered" and answer.get("choices") == [yes] and only_yes(question) and stands(question) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
             return question["id"] if use(question["id"]) else ""
     return ""
+
+
+def only_yes(question):
+    """Whether his answer is a yes and nothing else: no words beside the pick, or words that limit nothing, such as "Yes, and stop
+    asking me. Just do it all" (hub/plainyes.py). Words that could limit it, put it off or take it back ask him again."""
+    said = " ".join(str((question.get("answer") or {}).get("text") or "").split())
+    return not said or not plainyes.limit(said, asked=str(question.get("question") or ""))
 
 
 def stands(question):
@@ -417,6 +453,10 @@ def give_back(question_id):
 def ask(tool, kind, shown, mark, ctx):
     """Asks him about one call, or takes his Always for it."""
     turn = ctx.turn or questions.turns.get(ctx.conv)
+    same = asked_already(mark, ctx)
+    if same:
+        return Verdict(False, said=f"Not run yet: question {same} about exactly this still waits on him, and his answer to it lets this run. "
+                                   "End your turn; when he says yes, call this again with exactly the same arguments, once.")
     waiting = [question for question in questions.pending(ctx.conv) if turn and question.get("turn") == turn]
     if waiting:
         return Verdict(False, said="Not run: another question of this turn already waits on him, and he gets one at a time. End your turn, and call this again after his answer.")
@@ -433,6 +473,18 @@ def ask(tool, kind, shown, mark, ctx):
     where = " He answers this card on a device of his or in Telegram; a yes said at the desk does not count." if kind in PAIRED else ""
     return Verdict(False, said=f"Not run yet: {questions.tool_text(asked)} When he says yes, call {tool.name} again with exactly the same arguments, once. "
                                f"With any other arguments he is asked again. When he says no, do not call it.{where}")
+
+
+def asked_already(mark, ctx):
+    """The card about exactly this call that still waits on him, or "": asking again would put a new card in its place, and a yes
+    he gives the old one would then let nothing run."""
+    with db.read() as conn:
+        rows = conn.execute("SELECT question FROM gate_calls WHERE digest = ? AND used IS NULL ORDER BY created DESC", (mark,)).fetchall()
+    for row in rows:
+        question = questions.get(row["question"]) or {}
+        if question.get("state") == "pending" and question.get("conv") == ctx.conv and questions.counts_for(question, ctx.conv, ctx.persona):
+            return question["id"]
+    return ""
 
 
 def words_tool(arguments, ctx=None):

@@ -145,7 +145,8 @@ Name the field to keep it.
 
 Risky actions: these words are risky: delete, remove, pay, buy, purchase, send, submit order,
 place order, sign out, log out, uninstall, format or transfer, or the Danish slet, fjern, betal,
-køb, indsend, bestil, afgiv ordre, log ud, afinstaller, formater or overfør. A step that may act
+køb, indsend, bestil, afgiv ordre, log ud, afinstaller, formater or overfør. Send a new code, a link or
+a PIN is not risky. A step that may act
 on one is refused unless it carries `confirmed: true`:
 
 - click_text, when its text or the match found says one.
