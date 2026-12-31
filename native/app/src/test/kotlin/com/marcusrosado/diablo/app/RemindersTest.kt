@@ -19,8 +19,11 @@ import com.marcusrosado.diablo.app.home.Nav
 import com.marcusrosado.diablo.app.home.Place
 import com.marcusrosado.diablo.app.ui.S
 import com.marcusrosado.diablo.core.obj
+import com.marcusrosado.diablo.core.room.readReminders
 import com.marcusrosado.diablo.core.text
+import java.time.format.DateTimeFormatter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +87,21 @@ class RemindersTest {
             rule.onNodeWithContentDescription(S.send).performClick()
             assertEquals("Remind me to stretch at six", sent("/v1/chat").text("text"))
             wait("the talk") { nav.top == null }
+        }
+    }
+
+    @Test
+    fun aRepeatingOneStandsOnTheDayAndTimeItSays() = on("reminders-repeat") {
+        wait("the reminders") { sees("Water the plants") }
+        val said = Regex("every (\\w+) at (\\d\\d:\\d\\d)")
+        val again = readReminders(sample("reminders"))!!.filter { said.matches(it.every) }
+        assertEquals(2, again.size)
+        for (r in again) {
+            val (day, time) = said.matchEntire(r.every)!!.destructured
+            val at = r.local()!!
+            assertEquals(time, at.format(DateTimeFormatter.ofPattern("HH:mm")))
+            if (day != "day") assertEquals(day, nameOf(at.dayOfWeek))
+            assertTrue(sees(time) && sees(r.every.replaceFirstChar(Char::uppercase)))
         }
     }
 
